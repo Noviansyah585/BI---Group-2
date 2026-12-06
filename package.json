@@ -1,0 +1,21 @@
+{
+  "name": "dashboard-bi-pembatalan-hotel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dashboard BI Pembatalan Booking Hotel berbasis Vite + D3 v7 statis",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "validate": "node scripts/run_validate.mjs",
+    "check": "npm run validate && npm run build"
+  },
+  "dependencies": {
+    "d3": "^7.9.0",
+    "d3-sankey": "^0.12.3"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

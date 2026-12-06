@@ -1,0 +1,14 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*

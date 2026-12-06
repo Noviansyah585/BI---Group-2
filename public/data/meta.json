@@ -1,0 +1,26 @@
+{
+  "generated_at": "2026-12-06T12:18:42.498201Z",
+  "is_mock": false,
+  "sampled": false,
+  "scale": 1,
+  "source_rows": 119390,
+  "rows_used": 119390,
+  "period": {
+    "from": "2015-07",
+    "to": "2017-08"
+  },
+  "targets": {
+    "cancellation_rate": null,
+    "pendapatan_hilang": null,
+    "realized_revenue": null,
+    "lead_time_avg": null,
+    "adr": null,
+    "lead_long_share": null
+  },
+  "notes": [
+    "Data asli dari hotel_bookings.csv: 119,390 baris dibaca, 0 baris dibuang.",
+    "Aturan ADR: 1 baris adr < 0, 1 baris adr > 1000, dan 1,959 baris adr = 0 diberi nilai booking 0 dan dikeluarkan dari rata-rata ADR.",
+    "Booking nol malam: 715 baris (tetap dihitung, nilai 0). Baris duplikat penuh: 31,994 baris (tidak dihapus).",
+    "Kolom tidak dipakai: company (112,593 kosong), agent (16,340 kosong), country (488 kosong), children (4 kosong)."
+  ]
+}

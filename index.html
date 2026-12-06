@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard BI Pembatalan Booking Hotel (2015–2017)</title>
+  <link rel="stylesheet" href="/src/styles/main.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
+
+  <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="header-copy">
+        <h1>Dashboard BI Pembatalan Booking Hotel</h1>
+        <p class="header-desc">
+          Analisis historis pembatalan reservasi, sebaran lead time, dan dampak pendapatan pada
+          <strong>City Hotel (Lisbon)</strong> serta <strong>Resort Hotel (Algarve)</strong>, periode kedatangan 2015–2017.
+        </p>
+      </div>
+      <div class="header-aside">
+        <div class="header-meta" id="header-meta" aria-live="polite"></div>
+        <nav class="quick-nav" aria-label="Navigasi bagian dashboard">
+          <a href="#section-kpi">KPI</a>
+          <a href="#panel-v1">Tren &amp; Segmen</a>
+          <a href="#panel-v3">Lead Time &amp; Alur</a>
+          <a href="#panel-v6">Pendapatan</a>
+          <a href="#panel-v4">Musiman</a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <section class="filter-bar" aria-label="Filter global dashboard">
+    <div class="container filter-inner">
+      <div class="filter-group">
+        <span class="filter-label" id="lbl-filter-hotel">Hotel</span>
+        <div id="filter-hotel-pills" class="pill-group" role="group" aria-labelledby="lbl-filter-hotel"></div>
+      </div>
+
+      <div class="filter-group">
+        <span class="filter-label" id="lbl-filter-year">Tahun kedatangan</span>
+        <div id="filter-year-pills" class="pill-group" role="group" aria-labelledby="lbl-filter-year"></div>
+      </div>
+
+      <div class="filter-group filter-group-select">
+        <label class="filter-label" for="filter-segment">Segmen pasar</label>
+        <select id="filter-segment" name="segment">
+          <option value="ALL">Semua segmen</option>
+        </select>
+      </div>
+
+      <div class="filter-actions">
+        <div id="filter-summary" class="filter-summary" aria-live="polite"></div>
+        <button type="button" id="btn-reset-filters" class="btn-reset" disabled>
+          Reset filter
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <main id="main-content" class="container main-content">
+    <div id="app-status" class="app-status" hidden></div>
+
+    <section id="section-kpi" class="kpi-section" aria-label="Ringkasan enam indikator kinerja utama">
+      <div id="kpi-grid" class="kpi-ledger"></div>
+    </section>
+
+    <section class="dashboard-grid" aria-label="Panel visualisasi utama dan pendukung">
+      <article id="panel-v1" class="panel panel-span-7"></article>
+      <article id="panel-v2" class="panel panel-span-5"></article>
+
+      <article id="panel-v3" class="panel panel-span-6"></article>
+      <article id="panel-v5" class="panel panel-span-6"></article>
+
+      <article id="panel-v6" class="panel panel-span-12"></article>
+
+      <article id="panel-v4" class="panel panel-span-7"></article>
+      <article id="panel-v7" class="panel panel-span-5"></article>
+
+      <article id="panel-v11" class="panel panel-span-12"></article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-col">
+        <h2>Sumber Data &amp; Lisensi</h2>
+        <p>
+          Dataset: <em>Hotel Booking Demand</em> (Antonio, Almeida &amp; Nunes, 2019; dibagikan via Kaggle oleh jessemostipak).
+          Lisensi: <strong>isi dari Data Card Kaggle</strong>.
+        </p>
+      </div>
+      <div class="footer-col">
+        <h2>Catatan Metodologi</h2>
+        <p>
+          Semua angka dihitung di sisi klien dari berkas JSON agregat di <code>public/data/</code> mengikuti filter aktif.
+          Nilai uang ditampilkan dalam <strong>satuan mata uang dataset</strong> (mata uang tidak dinyatakan pada sumber).
+          Visualisasi mencerminkan <strong>pola dalam data historis 2015–2017</strong> dan bukan klaim hubungan sebab-akibat.
+        </p>
+        <ul id="footer-meta-notes" class="footer-notes"></ul>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
