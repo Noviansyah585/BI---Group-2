@@ -1,0 +1,27 @@
+# Perbandingan Profil Data Nyata vs Asumsi PRD (`docs/data-profile-vs-prd.md`)
+
+Seluruh perbandingan di bawah **Terverifikasi** dari `scripts/profile.py --input-dir DATA` (`2026-12-10T08:49:35Z`) terhadap setiap butir bertanda **[BELUM TERVERIFIKASI]** dan spesifikasi pada `docs/PRD.md` v2. Dokumen `docs/PRD.md` **tidak diubah** oleh agen.
+
+## Tabel Perbandingan Asumsi PRD vs Data Nyata
+
+| No | Asumsi di PRD (`docs/PRD.md`) | Hasil Profiling Nyata (`scripts/profile.py`) | Status | Dampak ke KPI (K1–K6) & Panel (V0–V11) |
+|---:|---|---|---|---|
+| 1 | Tiga berkas utama ada (`listings`, `calendar`, `reviews`) | Ada 7 berkas: `listings.csv` (22.050), `listings_summary.csv` (22.050), `calendar.csv` (8.048.251), `reviews.csv` (729.202), `reviews_summary.csv` (729.202), `neighbourhoods.csv` (140), `neighbourhoods.geojson` (140 fitur) | **Cocok** (lebih lengkap dari asumsi) | Syarat minimal 3 tabel terpenuhi; `reviews_summary.csv` memungkinkan pengolahan tren ulasan tanpa membaca kolom sensitif di `reviews.csv` |
+| 2 | `listings.csv` detail (~75 kolom) vs ringkas (17 kolom) | `listings.csv` detail tersedia dengan **90 kolom** (`listings_summary.csv` 19 kolom) | **Cocok** | Seluruh kolom wajib K1–K6 dan V0–V8 + V11 tersedia di `listings.csv` |
+| 3 | Kolom wilayah: `neighbourhood_cleansed` & `neighbourhood_group_cleansed` | `neighbourhood_cleansed` terisi 100% (140 wilayah); `neighbourhood` dan `neighbourhood_group_cleansed` **kosong 100%** (22.050 baris) | **Tidak cocok sebagian** | V2, V3, dan filter wilayah **wajib memakai `neighbourhood_cleansed`**; pengelompokan `neighbourhood_group` tidak dapat digunakan |
+| 4 | Kolom `instant_bookable` dan `host_since` tersedia di `listings` | Keduanya **kosong 100%** (22.050 baris) di `listings.csv` | **Tidak cocok** | Tidak berdampak ke K1–K6 atau V0–V11 (tidak ada panel Must/Should/Could yang mewajibkan kedua kolom ini), namun tidak bisa dipakai bila tim ingin membuat analisis baru berbasis `host_since`/`instant_bookable` |
+| 5 | Kategori `room_type`: `Entire home/apt`, `Private room`, `Shared room`, `Hotel` | Kategori nyata: `Entire home/apt` (14.965), `Private room` (6.997), **`Hotel room`** (60), `Shared room` (28) | **Tidak cocok minor (nama nilai)** | Kode filter dan kubus harus memakai nilai persis `"Hotel room"`, bukan `"Hotel"` |
+| 6 | `calendar.csv` berisi `listing_id`, `date`, `available`, **`price`**, **`adjusted_price`**, `minimum_nights`, `maximum_nights` (~listing × 365 baris) | Jumlah baris cocok (`8.048.251 ≈ 22.050 × 365`), tetapi hanya 5 kolom: **TIDAK ADA `price` dan `adjusted_price`** | **Tidak cocok** | Tidak berdampak ke K1–K6 maupun panel Must/Should (V0–V8). Berdampak pada panel Could **V9** (`calendar_forward.json`): hanya bisa menampilkan `% hari tersedia` dan rata-rata `minimum_nights`, **tidak bisa** menampilkan kurva harga harian ke depan |
+| 7 | `neighbourhoods.geojson` mungkin ada atau tidak ada | `DATA/neighbourhoods.geojson` **tersedia** (0,97 MB, 140 fitur poligon, cocok 140/140 dengan `neighbourhood_cleansed`) | **Cocok** | Panel Must **V2** dapat langsung memakai peta koroplet poligon resmi Toronto (tidak perlu fallback grid heksagon) |
+| 8 | Mata uang harga adalah CAD (tanda `$` artefak ekspor) | Seluruh 16.760 harga valid berawalan `$`, tanpa kode `CAD` eksplisit di dalam CSV | **Tidak bisa diperiksa dari data** | Sesuai `AGENTS.md` aturan 9, UI dan dokumen tetap menulis **"CAD (asumsi)"** hingga tim mengonfirmasi dari halaman Inside Airbnb / Kaggle |
+| 9 | Lisensi pada Data Card Kaggle | Tidak tercantum di dalam berkas CSV/GeoJSON | **Tidak bisa diperiksa dari data** | Manusia (Anggota 1) wajib memeriksa dan menyalin langsung dari halaman Data Card Kaggle |
+| 10 | `review_scores_rating` ada dan cukup terisi untuk V11 | Terisi 80,56% (17.764 dari 22.050 listing; kosong tepat pada 4.286 listing dengan 0 ulasan) | **Cocok** | Panel Could **V11** (`review_scores.json`) layak dibuat bila tim memutuskan mengerjakan Could |
+| 11 | `price` kosong / ekstrem dan `minimum_nights` bersih | `price` kosong **23,99%** (5.290 baris), p99,5 = **1.630,54**, maks 9.049,10; `minimum_nights` kosong **51 baris** (0,23%), median 28, dan 19 baris `> 365` | **Tidak cocok sebagian (perlu aturan cleaning eksplisit)** | Berdampak langsung pada K2, K3, K4, V5: perlu keputusan resmi nilai `PRICE_CAP` (`1630.54` / p99,5) serta penanganan 51 baris `minimum_nights` kosong (usulan: isi dengan `DEFAULT_STAY = 3` untuk K2) |
+| 12 | Sel agregat wilayah dengan `n < 5` disembunyikan | Tanpa filter: min listing per wilayah = 12 (0 wilayah `< 5`). Pada irisan `wilayah × tipe kamar × segmen host`: banyak sel `< 5` | **Cocok (relevan saat difilter)** | Aturan penyembunyian `n < 5` wajib aktif pada tampilan wilayah (V2, V3) saat filter menyempitkan `n < 5` |
+| 13 | Aturan lokasi berkas mentah (`data/raw/` vs `DATA/`) | Tim menaruh berkas CSV di `DATA/` (bukan `data/raw/`) | **Tidak cocok (jalur folder)** | `.gitignore` sekarang mengabaikan `DATA/` dan `data/raw/`; skrip mendukung `--input-dir` dengan deteksi otomatis `data/raw` lalu `DATA` |
+
+## Ringkasan Kelayakan Panel V0–V11 Berdasarkan Data Nyata
+
+- **Dapat dibangun penuh sesuai PRD (11 dari 12 panel)**: **V0, V1, V2 (peta poligon nyata!), V3, V4, V5, V6, V7, V8, V10, V11**.
+- **Dapat dibangun sebagian (1 panel Could)**: **V9** (`calendar_forward.json`) — hanya `% hari tersedia` dan rata-rata `minimum_nights` karena `calendar.csv` tidak memiliki kolom `price`/`adjusted_price`.
+- **Tidak ada panel Must (V0–V4) maupun Should (V5–V8) yang terblokir.**

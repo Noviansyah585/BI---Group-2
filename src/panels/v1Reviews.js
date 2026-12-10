@@ -1,0 +1,370 @@
+import * as d3 from 'd3';
+import { createPanel } from '../components/panel.js';
+import { anchorAt, hideTip, moveTip, showTip, tipHtml } from '../components/tooltip.js';
+import { fmtInt, fmtYm, MONTHS_LONG, MONTHS_SHORT } from '../utils/format.js';
+import { ACCENT, INK_2, ROOM_COLOR, ROOM_ORDER, ROOM_TEXT } from '../utils/palette.js';
+
+const ymOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const parseYm = (ym) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1);
+
+/** Hindari tabrakan label di ujung garis. */
+function spreadLabels(items, minGap, lo, hi) {
+  const s = items.slice().sort((a, b) => a.y - b.y);
+  for (let i = 1; i < s.length; i++) if (s[i].y - s[i - 1].y < minGap) s[i].y = s[i - 1].y + minGap;
+  const over = s.length ? s[s.length - 1].y - hi : 0;
+  if (over > 0) s.forEach((d) => (d.y -= over));
+  s.forEach((d) => (d.y = Math.max(lo, d.y)));
+  return s;
+}
+
+/**
+ * V1: aktivitas ulasan per bulan (proksi permintaan, bukan pemesanan).
+ * Mode "Garis waktu": satu garis per tipe kamar. Mode "Tumpuk per tahun": bulan 1–12, satu garis per tahun.
+ */
+export function createReviewsPanel(root, { meta, monthly, actions }) {
+  const controls = `<div class="seg" role="group" aria-label="Mode tampilan tren ulasan">
+      <button type="button" data-mode="timeline" aria-pressed="true">Garis waktu</button>
+      <button type="button" data-mode="years" aria-pressed="false">Tumpuk per tahun</button>
+    </div>`;
+  const panel = createPanel(root, {
+    id: 'v1',
+    title: 'Aktivitas ulasan per bulan',
+    unit: 'jumlah ulasan baru per bulan (proksi permintaan, bukan pemesanan)',
+    controlsHtml: controls,
+    source: meta.attribution,
+  });
+  panel.setScope({ follows: ['roomType', 'hostSegment', 'year'], ignores: ['neighbourhood'] });
+
+  const [minYear, maxYear] = d3.extent(monthly, (r) => r.year);
+  const lastIso = meta.reviews_period.to; // mis. 2026-09-18
+  const lastYm = lastIso.slice(0, 7);
+  const lastDay = Number(lastIso.slice(8, 10));
+  const lastMonthDays = new Date(Number(lastIso.slice(0, 4)), Number(lastIso.slice(5, 7)), 0).getDate();
+  const partial = lastDay < lastMonthDays;
+
+  let mode = 'timeline';
+  let last = null;
+  panel.root.querySelectorAll('[data-mode]').forEach((b) =>
+    b.addEventListener('click', () => {
+      mode = b.dataset.mode;
+      panel.root.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      if (last) render(last);
+    }),
+  );
+
+  function render(args) {
+    last = args;
+    const { st } = args;
+    const yf = st.yearFrom ?? minYear;
+    const yt = st.yearTo ?? maxYear;
+    const rows = monthly.filter(
+      (r) =>
+        r.year >= yf &&
+        r.year <= yt &&
+        (st.roomType === 'ALL' || r.room_type === st.roomType) &&
+        (st.hostSegment === 'ALL' || r.host_segment === st.hostSegment),
+    );
+    if (!rows.length) {
+      panel.message('Tidak ada ulasan pada kombinasi filter dan rentang tahun ini.', actions.reset);
+      panel.setTable({ caption: 'Aktivitas ulasan', columns: [], rows: [] });
+      return;
+    }
+    if (mode === 'timeline') drawTimeline(rows, st, yf, yt);
+    else drawYears(rows, st, yf, yt);
+  }
+
+  const noteText = () =>
+    `Hanya listing yang masih aktif pada Sep 2026 yang punya ulasan di sini (bias penyintas), sehingga tahun lama tampak lebih rendah dari kenyataan.${
+      partial ? ` ${fmtYm(lastYm)} baru tercatat sampai tanggal ${lastDay}, jadi titik terakhir parsial.` : ''
+    } Ini aktivitas ulasan, bukan jumlah pemesanan.`;
+
+  function frame(body, withLabelRoom) {
+    body.innerHTML = '';
+    const width = Math.max(320, body.clientWidth || 640);
+    const margin = { top: 12, right: withLabelRoom, bottom: 30, left: 46 };
+    const height = 318;
+    const svg = d3
+      .select(body)
+      .append('svg')
+      .attr('viewBox', `0 0 ${width} ${height}`)
+      .attr('width', width)
+      .attr('height', height);
+    const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+    return {
+      svg,
+      g,
+      margin,
+      width,
+      height,
+      iw: width - margin.left - margin.right,
+      ih: height - margin.top - margin.bottom,
+    };
+  }
+
+  function drawTimeline(rows, st, yf, yt) {
+    panel.setTitle('Aktivitas ulasan per bulan, per tipe kamar');
+    const rooms = ROOM_ORDER.filter((rt) => st.roomType === 'ALL' || rt === st.roomType);
+    const byRoom = new Map(rooms.map((rt) => [rt, new Map()]));
+    for (const r of rows) {
+      const m = byRoom.get(r.room_type);
+      if (m) m.set(r.ym, (m.get(r.ym) || 0) + r.reviews);
+    }
+    const first = d3.min(rows, (r) => r.ym);
+    const lastRow = d3.max(rows, (r) => r.ym);
+    const months = d3.timeMonth.range(parseYm(first), d3.timeMonth.offset(parseYm(lastRow), 1));
+    const series = rooms
+      .map((rt) => ({
+        key: rt,
+        total: d3.sum(months, (d) => byRoom.get(rt).get(ymOf(d)) || 0),
+        values: months.map((d) => ({ date: d, ym: ymOf(d), v: byRoom.get(rt).get(ymOf(d)) || 0 })),
+      }))
+      .filter((s) => s.total > 0);
+
+    const { svg, g, margin, iw, ih, height } = frame(panel.body, 128);
+    const x = d3.scaleTime().range([0, iw]);
+    const dom = d3.extent(months);
+    if (+dom[0] === +dom[1]) dom[1] = d3.timeMonth.offset(dom[1], 1);
+    x.domain(dom);
+    const ymax = d3.max(series, (s) => d3.max(s.values, (d) => d.v)) || 1;
+    const y = d3.scaleLinear().domain([0, ymax * 1.06]).nice().range([ih, 0]);
+
+    g.append('g').attr('class', 'gridline').call(d3.axisLeft(y).ticks(5).tickSize(-iw).tickFormat(''));
+    const spanYears = months.length / 12;
+    const tickVals =
+      spanYears > 3
+        ? x.ticks(d3.timeYear.every(Math.max(1, Math.round(spanYears / Math.max(2, iw / 78)))))
+        : x.ticks(d3.timeMonth.every(Math.max(1, Math.round(months.length / Math.max(2, iw / 64)))));
+    g.append('g')
+      .attr('class', 'axis')
+      .attr('transform', `translate(0,${ih})`)
+      .call(
+        d3
+          .axisBottom(x)
+          .tickValues(tickVals)
+          .tickSizeOuter(0)
+          .tickFormat((d) => (spanYears > 3 ? d.getFullYear() : `${MONTHS_SHORT[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`)),
+      );
+    g.append('g').attr('class', 'axis').call(d3.axisLeft(y).ticks(5).tickFormat(d3.format('~s')).tickSizeOuter(0));
+
+    const line = d3.line().x((d) => x(d.date)).y((d) => y(d.v));
+    for (const s of series) {
+      g.append('path').datum(s.values).attr('fill', 'none').attr('stroke', ROOM_COLOR[s.key]).attr('stroke-width', 2).attr('stroke-linejoin', 'round').attr('d', line);
+    }
+
+    // Titik terakhir parsial: lingkaran berongga.
+    if (partial && lastRow === lastYm) {
+      for (const s of series) {
+        const p = s.values[s.values.length - 1];
+        g.append('circle').attr('cx', x(p.date)).attr('cy', y(p.v)).attr('r', 3.6).attr('fill', '#fff').attr('stroke', ROOM_COLOR[s.key]).attr('stroke-width', 1.8);
+      }
+    }
+
+    // Label langsung di ujung kanan.
+    const ends = spreadLabels(
+      series.map((s) => ({ key: s.key, y: y(s.values[s.values.length - 1].v) })),
+      14,
+      6,
+      ih,
+    );
+    g.selectAll('text.end')
+      .data(ends)
+      .join('text')
+      .attr('class', 'lbl lbl-strong')
+      .attr('x', iw + 8)
+      .attr('y', (d) => d.y + 4)
+      .attr('fill', (d) => ROOM_TEXT[d.key])
+      .text((d) => d.key);
+
+    scrubber({
+      svg,
+      g,
+      margin,
+      iw,
+      ih,
+      height,
+      n: months.length,
+      xAt: (i) => x(months[i]),
+      indexFromX: (px) => Math.max(0, Math.min(months.length - 1, Math.round(((x.invert(px) - months[0]) / (months[months.length - 1] - months[0] || 1)) * (months.length - 1)))),
+      dots: (i) => series.map((s) => ({ cy: y(s.values[i].v), color: ROOM_COLOR[s.key] })),
+      tip: (i) => {
+        const isPartial = partial && months[i] && ymOf(months[i]) === lastYm;
+        return tipHtml(
+          fmtYm(ymOf(months[i])),
+          series.map((s) => [s.key, fmtInt(s.values[i].v), ROOM_COLOR[s.key]]),
+          isPartial ? `Parsial: data baru sampai tanggal ${lastDay}.` : '',
+        );
+      },
+      label: `Garis waktu ulasan per bulan, ${months.length} bulan. Gunakan tombol panah kiri dan kanan untuk menelusuri bulan.`,
+    });
+
+    panel.setUnit(`ulasan baru per bulan, ${yf}–${yt} (proksi permintaan, bukan pemesanan)`);
+    panel.setNote(noteText());
+    panel.setTable({
+      caption: 'Ulasan per bulan per tipe kamar',
+      columns: [{ key: 'ym', label: 'Bulan' }, ...series.map((s) => ({ key: s.key, label: s.key, numeric: true }))],
+      rows: months.map((d, i) => ({ ym: fmtYm(ymOf(d)), ...Object.fromEntries(series.map((s) => [s.key, fmtInt(s.values[i].v)])) })),
+    });
+  }
+
+  function drawYears(rows, st, yf, yt) {
+    panel.setTitle('Aktivitas ulasan: bulan yang sama, dibandingkan antartahun');
+    const byYM = new Map();
+    for (const r of rows) byYM.set(r.ym, (byYM.get(r.ym) || 0) + r.reviews);
+    const years = d3.range(yf, yt + 1).filter((yr) => [...byYM.keys()].some((k) => k.startsWith(String(yr))));
+    const val = (yr, m) => byYM.get(`${yr}-${String(m).padStart(2, '0')}`) || 0;
+    const series = years.map((yr) => ({
+      year: yr,
+      values: d3.range(1, 13).map((m) => ({ m, v: val(yr, m), def: val(yr, m) > 0 })),
+    }));
+
+    const { svg, g, margin, iw, ih, height } = frame(panel.body, 52);
+    const x = d3.scalePoint().domain(d3.range(1, 13)).range([0, iw]).padding(0.15);
+    const ymax = d3.max(series, (s) => d3.max(s.values, (d) => d.v)) || 1;
+    const y = d3.scaleLinear().domain([0, ymax * 1.06]).nice().range([ih, 0]);
+    const ramp = d3.scaleLinear().domain([years[0], years[years.length - 1] || years[0] + 1]).range(['#c9ced3', ACCENT]);
+
+    g.append('g').attr('class', 'gridline').call(d3.axisLeft(y).ticks(5).tickSize(-iw).tickFormat(''));
+    g.append('g').attr('class', 'axis').attr('transform', `translate(0,${ih})`).call(d3.axisBottom(x).tickFormat((m) => MONTHS_SHORT[m - 1]).tickSizeOuter(0));
+    g.append('g').attr('class', 'axis').call(d3.axisLeft(y).ticks(5).tickFormat(d3.format('~s')).tickSizeOuter(0));
+
+    const line = d3.line().defined((d) => d.def).x((d) => x(d.m)).y((d) => y(d.v));
+    const latest = years[years.length - 1];
+    for (const s of series) {
+      g.append('path')
+        .datum(s.values)
+        .attr('fill', 'none')
+        .attr('stroke', ramp(s.year))
+        .attr('stroke-width', s.year === latest ? 2.6 : 1.5)
+        .attr('stroke-linejoin', 'round')
+        .attr('d', line);
+    }
+
+    const labelEvery = years.length > 9 ? 3 : 1;
+    const ends = spreadLabels(
+      series
+        .map((s, i) => {
+          const defs = s.values.filter((d) => d.def);
+          const lastPt = defs[defs.length - 1];
+          return lastPt && (i % labelEvery === 0 || s.year === latest) ? { key: String(s.year), y: y(lastPt.v), x: x(lastPt.m), year: s.year } : null;
+        })
+        .filter(Boolean),
+      13,
+      6,
+      ih,
+    );
+    g.selectAll('text.end')
+      .data(ends)
+      .join('text')
+      .attr('class', (d) => `lbl lbl-strong${d.year === latest ? '' : ' lbl-2'}`)
+      .attr('x', iw + 8)
+      .attr('y', (d) => d.y + 4)
+      .attr('fill', (d) => (d.year === latest ? ACCENT : INK_2))
+      .text((d) => d.key);
+
+    scrubber({
+      svg,
+      g,
+      margin,
+      iw,
+      ih,
+      height,
+      n: 12,
+      xAt: (i) => x(i + 1),
+      indexFromX: (px) => {
+        let best = 0;
+        let bd = Infinity;
+        for (let i = 0; i < 12; i++) {
+          const dd = Math.abs(x(i + 1) - px);
+          if (dd < bd) {
+            bd = dd;
+            best = i;
+          }
+        }
+        return best;
+      },
+      dots: (i) => series.filter((s) => s.values[i].def).map((s) => ({ cy: y(s.values[i].v), color: ramp(s.year) })),
+      tip: (i) =>
+        tipHtml(
+          MONTHS_LONG[i],
+          series
+            .slice()
+            .reverse()
+            .filter((s) => s.values[i].def)
+            .map((s) => [String(s.year), fmtInt(s.values[i].v), ramp(s.year)]),
+          partial && i + 1 === Number(lastYm.slice(5)) ? `${fmtYm(lastYm)} parsial (sampai tanggal ${lastDay}).` : '',
+        ),
+      label: 'Garis ulasan per bulan kalender, satu garis per tahun. Gunakan tombol panah kiri dan kanan untuk menelusuri bulan.',
+    });
+
+    panel.setUnit(`ulasan baru per bulan kalender, ${yf}–${yt}; tipe kamar digabung sesuai filter`);
+    panel.setNote(`${noteText()} Garis tahun terbaru dipertebal; tahun lebih lama makin pucat.`);
+    panel.setTable({
+      caption: 'Ulasan per bulan kalender per tahun',
+      columns: [{ key: 'month', label: 'Bulan' }, ...series.map((s) => ({ key: `y${s.year}`, label: String(s.year), numeric: true }))],
+      rows: d3.range(12).map((i) => ({
+        month: MONTHS_LONG[i],
+        ...Object.fromEntries(series.map((s) => [`y${s.year}`, s.values[i].def ? fmtInt(s.values[i].v) : '—'])),
+      })),
+    });
+  }
+
+  return { render };
+}
+
+/** Penelusur: pointer dan keyboard (panah, Home, End, Esc) dengan garis bantu dan tooltip. */
+function scrubber({ svg, g, margin, iw, ih, n, xAt, indexFromX, dots, tip, label }) {
+  const guide = g.append('line').attr('class', 'crosshair').attr('y1', 0).attr('y2', ih).style('display', 'none');
+  const dotLayer = g.append('g').attr('pointer-events', 'none');
+  const overlay = g.append('rect').attr('width', iw).attr('height', ih).attr('fill', 'transparent').style('cursor', 'crosshair');
+  let cur = -1;
+
+  function show(i, anchor) {
+    cur = i;
+    const px = xAt(i);
+    guide.attr('x1', px).attr('x2', px).style('display', null);
+    dotLayer
+      .selectAll('circle')
+      .data(dots(i))
+      .join('circle')
+      .attr('cx', px)
+      .attr('cy', (d) => d.cy)
+      .attr('r', 4)
+      .attr('fill', (d) => d.color)
+      .attr('stroke', '#fff')
+      .attr('stroke-width', 1.5);
+    showTip(tip(i), anchor || anchorAt(svg.node(), margin.left + px, margin.top + 24));
+  }
+  function hide() {
+    cur = -1;
+    guide.style('display', 'none');
+    dotLayer.selectAll('circle').remove();
+    hideTip();
+  }
+
+  overlay
+    .on('pointermove', (evt) => {
+      const [mx] = d3.pointer(evt, g.node());
+      show(indexFromX(mx), evt);
+      moveTip(evt);
+    })
+    .on('pointerleave', hide);
+
+  svg
+    .attr('tabindex', 0)
+    .attr('role', 'application')
+    .attr('aria-label', label)
+    .on('focus', () => show(cur < 0 ? n - 1 : cur))
+    .on('blur', hide)
+    .on('keydown', (e) => {
+      const k = e.key;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(k)) return;
+      e.preventDefault();
+      if (k === 'Escape') return hide();
+      let i = cur < 0 ? n - 1 : cur;
+      if (k === 'ArrowLeft') i = Math.max(0, i - 1);
+      if (k === 'ArrowRight') i = Math.min(n - 1, i + 1);
+      if (k === 'Home') i = 0;
+      if (k === 'End') i = n - 1;
+      show(i);
+    });
+}

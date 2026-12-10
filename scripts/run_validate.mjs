@@ -27,7 +27,7 @@ if (!py) {
   process.exit(1);
 }
 
-const res = spawnSync(py, ['scripts/validate_contract.py', ...process.argv.slice(2)], {
+const res = spawnSync(py, ['scripts/validate.py', ...process.argv.slice(2)], {
   stdio: 'inherit',
 });
 process.exit(res.status ?? 1);
