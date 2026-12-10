@@ -93,7 +93,7 @@ function renderChrome(meta) {
     <div><dt>Mata uang</dt><dd>${esc(meta.currency_label)}</dd></div>
   `;
 
-  dom.footerSource.textContent = `${meta.attribution}. Data publik Airbnb untuk kota Toronto, diolah melalui agregasi kubus tanpa kolom pribadi (nama, ID host/reviewer, teks ulasan, URL, koordinat individual, atau nomor lisensi lengkap). Lisensi Data Card Kaggle dicatat terpisah oleh tim pada dokumen tugas.`;
+  dom.footerSource.textContent = `${meta.attribution}. Sumber Kaggle: Vladimir Kondratev (Inside Airbnb Toronto, Sep 2026, CC BY 4.0). Diolah melalui agregasi kubus tanpa kolom pribadi (nama, ID host/reviewer, teks ulasan, URL, koordinat individual, atau nomor lisensi lengkap).`;
 
   const allNotes = [...(meta.notes || []), ...(meta.cleaning_summary || [])];
   dom.footerNotes.innerHTML = allNotes.map((n) => `<li>${esc(n)}</li>`).join('');
@@ -176,7 +176,7 @@ function renderAll(st) {
     meta: data.meta,
   });
 
-  // Peta & peringkat selalu menampilkan semua wilayah yang sesuai tipe kamar + segmen host
+  // Diagram pencar & peringkat selalu menampilkan semua wilayah yang sesuai tipe kamar + segmen host
   const nbAgg = groupTotals(filterCube(data.cube, st, ['neighbourhood']), (r) => r.neighbourhood);
   panels.v2.render({ st, nbAgg });
   panels.v3.render({ st, nbAgg });

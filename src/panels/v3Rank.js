@@ -160,7 +160,11 @@ export function createRankPanel(root, { metrics, meta, nbNames, actions }) {
       }
     }
     const omitted = entries.length - shown.length;
-    notes.push(`${fmtInt(omitted)} dari ${fmtInt(entries.length)} wilayah tidak masuk peringkat karena tanpa data atau n &lt; ${minN}.`);
+    if (omitted > 0) {
+      notes.push(`${fmtInt(omitted)} dari ${fmtInt(entries.length)} wilayah tidak masuk peringkat karena tanpa data atau n &lt; ${minN}.`);
+    } else {
+      notes.push(`Seluruh ${fmtInt(entries.length)} wilayah memenuhi syarat tampil (n ≥ ${minN}).`);
+    }
     if (metric.estimate) notes.push('Okupansi adalah <b>Estimasi</b>.');
     panel.setNote(notes.join(' '));
 

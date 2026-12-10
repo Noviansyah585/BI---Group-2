@@ -282,6 +282,9 @@ export function createScatterPanel(root, { metrics, meta, nbNames, actions }) {
       `Menampilkan ${fmtInt(points.length)} wilayah (n ≥ ${minN}).`,
       hiddenCount ? `${fmtInt(hiddenCount)} wilayah disembunyikan karena n < ${minN}.` : '',
       noneCount ? `${fmtInt(noneCount)} wilayah tanpa data pada filter ini.` : '',
+      yMaxRaw > 0 && medX != null && medY != null
+        ? 'Garis putus-putus menandai median (P50) lintas wilayah aktif, selaras dengan acuan M3 antarwilayah.'
+        : '',
       st.metric === 'count' ? 'Karena jumlah listing sudah di sumbu X, sumbu Y menampilkan K1 agar hubungan volume dan intensitas komersial tetap terlihat.' : '',
       yMetric.estimate ? 'Okupansi adalah <b>Estimasi</b>; lihat penjelasan model pada kartu K2.' : '',
       yMetric.id === 'k4' ? 'Median dihitung dari histogram bin kecil (galat paling banyak satu bin).' : '',

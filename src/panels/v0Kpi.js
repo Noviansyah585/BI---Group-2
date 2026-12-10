@@ -21,6 +21,7 @@ function modelExplanation(meta) {
       ['Lama inap', `maks(${p.DEFAULT_STAY} malam, minimum_nights)`],
       ['Okupansi', `pemesanan × lama inap ÷ 365, maks ${fmtPct(p.OCC_CAP)}`],
       ['Pendapatan', `okupansi × 365 × harga (0 < harga ≤ ${fmtDec1(p.PRICE_CAP)})`],
+      ['Ringkasan K3', 'Total & rata-rata per listing dari kubus aditif (sum ÷ n)'],
       ['Sensitivitas', `tingkat ulasan ${lo} sampai ${hi}`],
     ],
     note: 'Okupansi dan pendapatan tidak teramati; ini perkiraan berbasis asumsi, bukan fakta.',
@@ -40,7 +41,7 @@ export function renderKpi(el, { now, all, filtered, meta }) {
 
   const targetLine = (key, fmt) => {
     const v = targets[TARGET_KEY[key]];
-    return v == null ? 'Target belum ditetapkan (menunggu keputusan C3)' : `Target: ${fmt(v)}`;
+    return v == null ? 'Target C3 (Opsi B: M3 antarwilayah) — menunggu konfirmasi asdos' : `Target: ${fmt(v)}`;
   };
 
   const pointDelta = (a, b) => (a == null || b == null ? null : (a - b) * 100);
@@ -83,7 +84,7 @@ export function renderKpi(el, { now, all, filtered, meta }) {
       value: fmtCompact(now.k3Total),
       unit: cur,
       lines: [
-        `Rata-rata ${fmtCompact(now.k3Mean)} per listing`,
+        `Rata-rata ${fmtCompact(now.k3Mean)} per listing (kubus aditif)`,
         `Dari ${fmtInt(now.nRevenue)} listing berharga valid`,
       ],
       base: baseLine(
@@ -98,7 +99,10 @@ export function renderKpi(el, { now, all, filtered, meta }) {
       name: 'K4 Median harga per malam',
       value: fmtDec1(now.k4),
       unit: `${cur} / malam`,
-      lines: [`Dari ${fmtInt(now.nPrice)} listing berharga valid`, 'Harga tayang, bukan harga transaksi'],
+      lines: [
+        `Dari ${fmtInt(now.nPrice)} listing berharga valid`,
+        `Harga tayang · aproksimasi bin ${meta.parameters.PRICE_BIN_WIDTH} (galat maks 1 bin)`,
+      ],
       base: baseLine(fmtDec1(all.k4), `${fmtSigned(now.k4 != null && all.k4 != null ? now.k4 - all.k4 : null)}`),
       target: targetLine('k4', fmtDec1),
     },

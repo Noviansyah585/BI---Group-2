@@ -4,7 +4,7 @@ import { medianFromBins } from './aggregate.js';
 export const METRIC_ORDER = ['k1', 'k4', 'count', 'k2'];
 
 /**
- * Metrik yang dapat dipilih untuk peta (V2) dan peringkat (V3).
+ * Metrik yang dapat dipilih untuk diagram pencar (V2) dan peringkat (V3).
  * n(t) = banyaknya listing yang mendasari nilai; dipakai untuk aturan penyembunyian n < 5.
  */
 export function makeMetrics(params, currencyLabel) {
@@ -55,7 +55,7 @@ export function makeMetrics(params, currencyLabel) {
 }
 
 /**
- * Entri per wilayah untuk peta dan peringkat.
+ * Entri per wilayah untuk diagram pencar dan peringkat.
  * state: 'value' (tampil) | 'hidden' (1 ≤ n < batas, privasi) | 'none' (tidak ada data).
  */
 export function buildEntries(names, nbAgg, metric, minN) {
