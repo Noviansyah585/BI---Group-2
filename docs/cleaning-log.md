@@ -1,27 +1,25 @@
-# Cleaning Log: Pipeline Data Hotel Booking
+# Cleaning Log: Pipeline Inside Airbnb Toronto (Sep 2026)
 
-- Sumber CSV: `DATA\hotel_bookings.csv`
-- Dibuat pada: `2026-12-06T12:18:42.498201Z`
-- Baris dibaca: **119,390** | Baris dibuang: **0**
+- Sumber folder: `DATA` (tidak di-commit ke git)
+- Dihasilkan oleh: `scripts/build_data.py` pada `2026-12-10T10:40:21.660176Z`
+- Parameter (`config.json`): `HOST_MULTI_THRESHOLD=2`, `REVIEW_RATE=0.5` (sensitivitas [0.3, 0.72]), `DEFAULT_STAY=3`, `OCC_CAP=0.7`, `PRICE_CAP=1630.54`
 
-## Ringkasan Aturan Pembersihan dan Dampak
+## Ringkasan Aturan Cleaning dan Dampak (Terverifikasi dari Skrip)
 
-| Kolom / Aspek | Temuan (jumlah baris) | Keputusan | Alasan |
-|---|---:|---|---|
-| Baris duplikat penuh | 31,994 | Tidak dihapus | Tidak ada kolom ID booking unik sehingga baris identik dapat mewakili reservasi terpisah |
-| `adr < 0` | 1 | Nilai booking = 0; dikeluarkan dari `adr_sum_co` & `adr_n_co` | Harga negatif tidak valid untuk pendapatan maupun rata-rata ADR |
-| `adr > 1000` (ekstrem) | 1 | Nilai booking = 0; dikeluarkan dari `adr_sum_co` & `adr_n_co` | Outlier ekstrem (mis. 5.400) mendistorsi KPI uang dan ADR |
-| `adr == 0` | 1,959 | Nilai booking = 0; dikeluarkan dari `adr_sum_co` & `adr_n_co` | Tarif nol tidak dihitung dalam rata-rata ADR sesuai kontrak |
-| Nol malam menginap (`weekend + week == 0`) | 715 | Tetap dihitung sebagai booking; nilai booking = 0 | Tetap merupakan catatan reservasi historis |
-| Tanpa tamu (`adults + children + babies == 0`) | 180 | Tetap dihitung sebagai booking | Dicatat sebagai anomali data tanpa menghapus baris |
-| `company` kosong / NULL | 112,593 | Tidak dipakai sebagai dimensi | Mayoritas kosong sehingga tidak dimasukkan ke kubus |
-| `agent` kosong / NULL | 16,340 | Tidak dipakai sebagai dimensi | Di luar lingkup dimensi kubus kontrak data |
-| `country` kosong / NULL | 488 | Tidak dipakai di kubus saat ini | Panel peta negara berada di luar lingkup Must & Should |
-| `children` kosong / NA | 4 | Tidak dipakai di kubus (diperlakukan 0 saat cek tamu) | Tidak memengaruhi enam KPI utama |
+| Kolom / Berkas | Temuan | Keputusan | Alasan | Dampak (Jumlah Baris) |
+|---|---|---|---|---:|
+| `listings.id` | Duplikat ID listing | Cek duplikat; jika ada, simpan kemunculan pertama | Menjaga grain 1 baris = 1 listing unik | 0 baris dibuang |
+| Kolom sensitif (`listings.csv`, `reviews.csv`) | 13 kolom sensitif di listings, 3 di reviews | Tidak dibaca (allowlist eksplisit) dan memakai `reviews_summary.csv` | Kepatuhan privasi (`AGENTS.md` aturan 5) | 100% dikecualikan dari seluruh JSON |
+| `listings.price` kosong | Nilai kosong/NA | Dikeluarkan dari K3, K4, V5, V10; tetap dihitung di K1, K5, K6 | Harga tidak tersedia tidak boleh diisi angka rekaan | 5,290 listing |
+| `listings.price <= 0` | Harga nol atau negatif | Dikeluarkan dari K3, K4, V5, V10 | Tidak valid untuk tarif malam | 0 listing |
+| `listings.price > PRICE_CAP` (1630.54) | Outlier di atas persentil 99,5 | Dikeluarkan dari K3, K4, V5, V10; tetap dihitung di K1, K5, K6 | Mencegah distorsi ekstrem pada estimasi pendapatan & histogram | 84 listing |
+| `listings.minimum_nights` kosong | Nilai kosong | Diisi `DEFAULT_STAY` (3 malam) khusus untuk rumus K2 | Mencegah nilai `NaN` pada estimasi okupansi tanpa membuang listing | 51 listing |
+| `listings.availability_365` | Cek rentang `0..365` | Nilai di luar `0..365` dikeluarkan dari K5 & V6 | Ketersediaan tahunan harus pada rentang 0–365 hari | 0 listing |
+| `listings.number_of_reviews_ltm` kosong | Cek nilai kosong | Dianggap `0` | Sesuai PRD bagian 9 | 0 listing |
+| `listings.license` | Kosong / STR / Exempt / Lainnya | Diklasifikasikan ke 4 kategori netral tanpa mencetak nomor lisensi | K6 & V7 memakai bahasa netral & menjaga privasi | 10,222 tanpa nomor tercantum |
+| `reviews_summary.date` | Cek tanggal tidak valid / melebihi `last_scraped` | Baris tidak valid atau di masa depan dibuang | Menjaga integritas tren bulanan V1 | 0 baris dibuang; 0 tanpa ID listing |
+| `calendar.csv` | Tidak ada kolom `price` / `adjusted_price` | Hanya agregasi `% hari tersedia` & rata-rata `minimum_nights` harian (V9) | Menyesuaikan skema aktual berkas Kaggle (`8.048.251` baris diproses streaming) | 8,048,251 baris diagregasi ke 366 hari |
 
-## Verifikasi Total Populasi
+## Penanganan Data Besar (Alasan Arsitektur)
 
-- Total bookings: **119,390**
-- Check-Out: **75,166**
-- Canceled (`is_canceled = 1`): **44,224** (43,017 Canceled + 1,207 No-Show)
-- Cancellation Rate: **37.04%**
+`calendar.csv` (278,20 MB, 8.048.251 baris) dan `reviews_summary.csv` (17,39 MB, 729.202 baris) diproses secara **streaming baris per baris** menggunakan pustaka standar Python `csv.reader`, sehingga penggunaan memori tetap rendah tanpa ketergantungan eksternal tambahan.

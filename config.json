@@ -1,0 +1,15 @@
+{
+  "dataset_name": "Inside Airbnb: Toronto (Sep 2026)",
+  "currency_label": "CAD",
+  "attribution": "Sumber: Inside Airbnb, Toronto, Sep 2026 (CC BY 4.0), diolah",
+  "HOST_MULTI_THRESHOLD": 2,
+  "REVIEW_RATE": 0.5,
+  "REVIEW_RATE_SENSITIVITY": [0.3, 0.72],
+  "DEFAULT_STAY": 3,
+  "OCC_CAP": 0.7,
+  "PRICE_CAP": 1630.54,
+  "PRICE_CAP_BASIS": "Persentil 99,5 dari price > 0 pada listings.csv (hasil scripts/profile.py)",
+  "PRICE_BIN_WIDTH": 20,
+  "AVAIL_BIN_WIDTH": 30,
+  "PRIVACY_MIN_CELL_N": 5
+}

@@ -3,104 +3,112 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dashboard BI Pembatalan Booking Hotel (2015–2017)</title>
+  <title>Sewa Jangka Pendek Toronto: Dashboard BI Inside Airbnb (Sep 2026)</title>
+  <meta name="description" content="Dashboard BI interaktif atas data Inside Airbnb Toronto, snapshot September 2026: listing berpotensi komersial, sebaran wilayah, konsentrasi host, harga, ketersediaan, dan lisensi." />
   <link rel="stylesheet" href="/src/styles/main.css" />
 </head>
 <body>
-  <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
+  <a class="skip-link" href="#konten">Lewati ke konten utama</a>
+  <div id="banners"></div>
 
-  <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
-
-  <header class="site-header">
-    <div class="container header-inner">
-      <div class="header-copy">
-        <h1>Dashboard BI Pembatalan Booking Hotel</h1>
-        <p class="header-desc">
-          Analisis historis pembatalan reservasi, sebaran lead time, dan dampak pendapatan pada
-          <strong>City Hotel (Lisbon)</strong> serta <strong>Resort Hotel (Algarve)</strong>, periode kedatangan 2015–2017.
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <div class="masthead-copy">
+        <h1>Sewa jangka pendek di Toronto: siapa yang mengoperasikan, di mana, dan seberapa terisi</h1>
+        <p class="masthead-lede">
+          Analisis atas listing Airbnb Toronto sebagai skenario asumsi: unit analisis kebijakan perumahan kota
+          ingin tahu seberapa besar porsi listing yang berpotensi dioperasikan secara komersial. Seluruh angka
+          berasal dari potret data publik satu waktu, bukan transaksi, dan tidak menilai kepatuhan hukum host mana pun.
         </p>
       </div>
-      <div class="header-aside">
-        <div class="header-meta" id="header-meta" aria-live="polite"></div>
-        <nav class="quick-nav" aria-label="Navigasi bagian dashboard">
-          <a href="#section-kpi">KPI</a>
-          <a href="#panel-v1">Tren &amp; Segmen</a>
-          <a href="#panel-v3">Lead Time &amp; Alur</a>
-          <a href="#panel-v6">Pendapatan</a>
-          <a href="#panel-v4">Musiman</a>
-        </nav>
-      </div>
+      <dl class="masthead-facts" id="masthead-facts"></dl>
     </div>
   </header>
 
-  <section class="filter-bar" aria-label="Filter global dashboard">
-    <div class="container filter-inner">
-      <div class="filter-group">
-        <span class="filter-label" id="lbl-filter-hotel">Hotel</span>
-        <div id="filter-hotel-pills" class="pill-group" role="group" aria-labelledby="lbl-filter-hotel"></div>
+  <div class="filterbar" role="region" aria-label="Filter global">
+    <div class="wrap filterbar-inner">
+      <div class="field">
+        <span class="field-label" id="lbl-room">Tipe kamar</span>
+        <div class="pills" id="pills-room" role="group" aria-labelledby="lbl-room"></div>
       </div>
-
-      <div class="filter-group">
-        <span class="filter-label" id="lbl-filter-year">Tahun kedatangan</span>
-        <div id="filter-year-pills" class="pill-group" role="group" aria-labelledby="lbl-filter-year"></div>
+      <div class="field">
+        <span class="field-label" id="lbl-host">Segmen host</span>
+        <div class="pills" id="pills-host" role="group" aria-labelledby="lbl-host"></div>
       </div>
-
-      <div class="filter-group filter-group-select">
-        <label class="filter-label" for="filter-segment">Segmen pasar</label>
-        <select id="filter-segment" name="segment">
-          <option value="ALL">Semua segmen</option>
-        </select>
+      <div class="field">
+        <label class="field-label" for="sel-nb">Wilayah</label>
+        <select id="sel-nb" class="select"></select>
       </div>
-
-      <div class="filter-actions">
-        <div id="filter-summary" class="filter-summary" aria-live="polite"></div>
-        <button type="button" id="btn-reset-filters" class="btn-reset" disabled>
-          Reset filter
-        </button>
+      <div class="field">
+        <span class="field-label" id="lbl-year">Rentang tahun ulasan</span>
+        <div class="years" role="group" aria-labelledby="lbl-year">
+          <select id="sel-year-from" class="select select-year" aria-label="Dari tahun"></select>
+          <span aria-hidden="true">–</span>
+          <select id="sel-year-to" class="select select-year" aria-label="Sampai tahun"></select>
+        </div>
+      </div>
+      <div class="filterbar-end">
+        <p class="filter-count" id="filter-count" aria-live="polite"></p>
+        <button type="button" class="btn" id="btn-reset" disabled>Reset filter</button>
       </div>
     </div>
-  </section>
+  </div>
 
-  <main id="main-content" class="container main-content">
-    <div id="app-status" class="app-status" hidden></div>
+  <main id="konten" class="wrap main">
+    <div id="app-error" class="app-error" role="alert" hidden></div>
 
-    <section id="section-kpi" class="kpi-section" aria-label="Ringkasan enam indikator kinerja utama">
-      <div id="kpi-grid" class="kpi-ledger"></div>
+    <section class="block" aria-labelledby="h-kpi">
+      <h2 class="block-title" id="h-kpi">Enam indikator utama</h2>
+      <p class="block-lede">Tiga indikator hasil dan tiga indikator pendorong, dihitung ulang dari kubus agregat sesuai filter aktif.</p>
+      <div id="kpi" class="kpi"></div>
     </section>
 
-    <section class="dashboard-grid" aria-label="Panel visualisasi utama dan pendukung">
-      <article id="panel-v1" class="panel panel-span-7"></article>
-      <article id="panel-v2" class="panel panel-span-5"></article>
+    <section class="block" aria-labelledby="h-geo">
+      <h2 class="block-title" id="h-geo">Di wilayah mana listing terkonsentrasi?</h2>
+      <p class="block-lede">Diagram pencar dan peringkat memakai metrik yang sama agar wilayah bervolume tinggi dan bernilai tinggi langsung terlihat. Klik wilayah untuk menyaring seluruh halaman.</p>
+      <div class="grid">
+        <section id="panel-v2" class="c-7"></section>
+        <section id="panel-v3" class="c-5"></section>
+      </div>
+    </section>
 
-      <article id="panel-v3" class="panel panel-span-6"></article>
-      <article id="panel-v5" class="panel panel-span-6"></article>
+    <section class="block" aria-labelledby="h-host">
+      <h2 class="block-title" id="h-host">Siapa yang mengelola, dan bagaimana aktivitasnya dari waktu ke waktu?</h2>
+      <p class="block-lede">Konsentrasi per pita ukuran host, ditambah aktivitas ulasan sebagai proksi permintaan.</p>
+      <div class="grid">
+        <section id="panel-v4" class="c-5"></section>
+        <section id="panel-v1" class="c-7"></section>
+      </div>
+    </section>
 
-      <article id="panel-v6" class="panel panel-span-12"></article>
+    <section class="block" aria-labelledby="h-price">
+      <h2 class="block-title" id="h-price">Seberapa mahal dan seberapa lama dibuka untuk sewa?</h2>
+      <p class="block-lede">Sebaran harga tayang dan komitmen ketersediaan 365 hari ke depan, per tipe kamar.</p>
+      <div class="grid">
+        <section id="panel-v5" class="c-6"></section>
+        <section id="panel-v6" class="c-6"></section>
+      </div>
+    </section>
 
-      <article id="panel-v4" class="panel panel-span-7"></article>
-      <article id="panel-v7" class="panel panel-span-5"></article>
-
-      <article id="panel-v11" class="panel panel-span-12"></article>
+    <section class="block" aria-labelledby="h-comp">
+      <h2 class="block-title" id="h-comp">Bagaimana kelengkapan nomor lisensi dan komposisi listing?</h2>
+      <p class="block-lede">Status nomor lisensi tercantum atau tidak adalah indikator kelengkapan data, bukan penilaian hukum.</p>
+      <div class="grid">
+        <section id="panel-v7" class="c-5"></section>
+        <section id="panel-v8" class="c-7"></section>
+      </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div class="footer-col">
-        <h2>Sumber Data &amp; Lisensi</h2>
-        <p>
-          Dataset: <em>Hotel Booking Demand</em> (Antonio, Almeida &amp; Nunes, 2019; dibagikan via Kaggle oleh jessemostipak).
-          Lisensi: <strong>isi dari Data Card Kaggle</strong>.
-        </p>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <h2>Sumber dan atribusi</h2>
+        <p id="footer-source"></p>
       </div>
-      <div class="footer-col">
-        <h2>Catatan Metodologi</h2>
-        <p>
-          Semua angka dihitung di sisi klien dari berkas JSON agregat di <code>public/data/</code> mengikuti filter aktif.
-          Nilai uang ditampilkan dalam <strong>satuan mata uang dataset</strong> (mata uang tidak dinyatakan pada sumber).
-          Visualisasi mencerminkan <strong>pola dalam data historis 2015–2017</strong> dan bukan klaim hubungan sebab-akibat.
-        </p>
-        <ul id="footer-meta-notes" class="footer-notes"></ul>
+      <div>
+        <h2>Catatan metodologi dan keterbatasan</h2>
+        <ul id="footer-notes"></ul>
       </div>
     </div>
   </footer>

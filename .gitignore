@@ -1,3 +1,7 @@
+# Raw data (Inside Airbnb melarang publikasi ulang data mentah)
+/data/raw/
+/DATA/
+
 # Dependencies & build output
 node_modules/
 dist/

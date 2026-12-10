@@ -1,41 +1,44 @@
-import { escapeHtml } from './components/tooltip.js';
-import { renderV0KpiCards } from './panels/v0KpiCards.js';
-import { createV1Panel } from './panels/v1MonthlyTrend.js';
-import { createV2Panel } from './panels/v2SegmentBar.js';
-import { createV3Panel } from './panels/v3LeadtimeHist.js';
-import { createV4Panel } from './panels/v4Heatmap.js';
-import { createV5Panel } from './panels/v5Sankey.js';
-import { createV6Panel } from './panels/v6Revenue.js';
-import { createV7Panel } from './panels/v7Seasonality.js';
-import { createV11Panel } from './panels/v11Treemap.js';
+import { esc } from './components/tooltip.js';
+import { filterCube, groupTotals, kpiValues, totals } from './data/aggregate.js';
+import { loadAll } from './data/loader.js';
+import { makeMetrics, METRIC_ORDER } from './data/metrics.js';
+import { renderKpi } from './panels/v0Kpi.js';
+import { createReviewsPanel } from './panels/v1Reviews.js';
+import { createScatterPanel } from './panels/v2Scatter.js';
+import { createRankPanel } from './panels/v3Rank.js';
+import { createHostPanel } from './panels/v4Hosts.js';
+import { createPricePanel } from './panels/v5Price.js';
+import { createAvailabilityPanel } from './panels/v6Availability.js';
+import { createLicensePanel } from './panels/v7License.js';
+import { createCompositionPanel } from './panels/v8Treemap.js';
 import {
-  computeKPIs,
-  filterCube,
-  filterLeadtimeBins,
-  getFilters,
+  getState,
   hasActiveFilters,
+  hasCubeFilters,
+  initState,
   resetFilters,
-  setFilter,
-  subscribeFilters,
-  toggleSegmentFilter,
+  setState,
+  subscribe,
+  toggleHostSegment,
+  toggleNeighbourhood,
 } from './state/store.js';
-import { formatDec2, formatInt, formatPct, formatYmLabel } from './utils/format.js';
-import { hotelColor } from './utils/palette.js';
-
-const ICON_WARNING = `<svg class="banner-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 3L2.2 16.5h15.6L10 3z"/><line x1="10" y1="8" x2="10" y2="12"/><circle cx="10" cy="14.5" r="0.6" fill="currentColor"/></svg>`;
-const ICON_INFO = `<svg class="banner-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><line x1="10" y1="9" x2="10" y2="14"/><circle cx="10" cy="6.2" r="0.6" fill="currentColor"/></svg>`;
+import { fmtDateLong, fmtInt, fmtPct } from './utils/format.js';
+import { HOST_LABEL, HOST_ORDER, ROOM_COLOR, ROOM_ORDER } from './utils/palette.js';
 
 const dom = {
-  bannerStack: document.getElementById('banner-stack'),
-  headerMeta: document.getElementById('header-meta'),
-  appStatus: document.getElementById('app-status'),
-  hotelPills: document.getElementById('filter-hotel-pills'),
-  yearPills: document.getElementById('filter-year-pills'),
-  filterSegment: document.getElementById('filter-segment'),
-  btnReset: document.getElementById('btn-reset-filters'),
-  filterSummary: document.getElementById('filter-summary'),
-  kpiGrid: document.getElementById('kpi-grid'),
-  footerNotes: document.getElementById('footer-meta-notes'),
+  banners: document.getElementById('banners'),
+  facts: document.getElementById('masthead-facts'),
+  error: document.getElementById('app-error'),
+  pillsRoom: document.getElementById('pills-room'),
+  pillsHost: document.getElementById('pills-host'),
+  selNb: document.getElementById('sel-nb'),
+  selYearFrom: document.getElementById('sel-year-from'),
+  selYearTo: document.getElementById('sel-year-to'),
+  filterCount: document.getElementById('filter-count'),
+  btnReset: document.getElementById('btn-reset'),
+  kpi: document.getElementById('kpi'),
+  footerSource: document.getElementById('footer-source'),
+  footerNotes: document.getElementById('footer-notes'),
   panels: {
     v1: document.getElementById('panel-v1'),
     v2: document.getElementById('panel-v2'),
@@ -44,279 +47,222 @@ const dom = {
     v5: document.getElementById('panel-v5'),
     v6: document.getElementById('panel-v6'),
     v7: document.getElementById('panel-v7'),
-    v11: document.getElementById('panel-v11'),
+    v8: document.getElementById('panel-v8'),
   },
 };
 
-let dataset = null;
-let totalAllBookings = 0;
-let panelInstances = null;
+let app = null;
 
-function renderSkeletons() {
-  dom.kpiGrid.innerHTML = Array.from({ length: 2 })
-    .map(() => `<div class="skeleton skeleton-kpi" aria-hidden="true"></div>`)
-    .join('');
-
+function showSkeletons() {
+  dom.kpi.innerHTML = Array.from({ length: 6 }, () => '<div class="skeleton" aria-hidden="true"></div>').join('');
   Object.values(dom.panels).forEach((el) => {
-    el.innerHTML = `<div class="skeleton skeleton-chart" aria-hidden="true"></div>`;
+    el.innerHTML = '<div class="skeleton" style="min-height:300px" aria-hidden="true"></div>';
   });
 }
 
-function showLoadError(error) {
-  dom.appStatus.hidden = false;
-  dom.appStatus.innerHTML = `
-    <div>
-      <strong>Gagal memuat berkas data JSON di <code>public/data/</code>.</strong>
-      <div style="font-size:0.8125rem;margin-top:4px;">${escapeHtml(error.message || 'Periksa apakah berkas meta.json, cube.json, dan leadtime_bins.json tersedia.')}</div>
-    </div>
-    <button type="button" class="btn-secondary" id="btn-retry-load">Coba muat ulang</button>
+function showError(err) {
+  dom.error.hidden = false;
+  dom.error.innerHTML = `
+    <strong>Gagal memuat berkas data di <code>public/data/</code>.</strong>
+    <div>${esc(err?.message || 'Periksa apakah seluruh berkas JSON hasil pipeline tersedia.')}</div>
+    <button type="button" class="btn" id="btn-retry">Muat ulang</button>
   `;
-  const btn = document.getElementById('btn-retry-load');
-  if (btn) btn.addEventListener('click', () => bootstrap());
-  dom.kpiGrid.innerHTML = '';
-  Object.values(dom.panels).forEach((el) => {
-    el.innerHTML = '';
-  });
+  const btn = document.getElementById('btn-retry');
+  if (btn) btn.addEventListener('click', boot);
+  dom.kpi.innerHTML = '';
+  Object.values(dom.panels).forEach((el) => (el.innerHTML = ''));
 }
 
-function renderBanners(meta) {
-  const parts = [];
-  if (meta.is_mock) {
-    parts.push(`
-      <div class="banner banner-mock" role="status">
-        <div class="banner-inner">
-          ${ICON_WARNING}
-          <span>DATA CONTOH (MOCK): angka bukan data asli</span>
-        </div>
-      </div>
-    `);
-  }
-  if (meta.sampled) {
-    const scaleText = Number.isInteger(meta.scale) ? String(meta.scale) : formatDec2(meta.scale);
-    parts.push(`
-      <div class="banner banner-sampled" role="status">
-        <div class="banner-inner">
-          ${ICON_INFO}
-          <span>Berdasarkan sampel; jumlah diskalakan ×${escapeHtml(scaleText)}</span>
-        </div>
-      </div>
-    `);
-  }
-  dom.bannerStack.innerHTML = parts.join('');
-}
+function renderChrome(meta) {
+  // Banner wajib bila mock === true
+  dom.banners.innerHTML = meta.mock
+    ? '<div class="banner" role="status"><div class="wrap">DATA CONTOH (MOCK): angka pada tampilan ini bukan data nyata Inside Airbnb Toronto.</div></div>'
+    : '';
 
-function renderHeaderAndFooterMeta(meta) {
-  const fromLbl = formatYmLabel(meta.period?.from);
-  const toLbl = formatYmLabel(meta.period?.to);
-  dom.headerMeta.innerHTML = `
-    <span class="meta-chip">Periode: <strong>${escapeHtml(fromLbl)} – ${escapeHtml(toLbl)}</strong></span>
-    <span class="meta-chip">Total baris: <strong>${escapeHtml(formatInt(meta.rows_used))}</strong></span>
+  const snap = meta.snapshot_dates
+    ? `${fmtDateLong(meta.snapshot_dates.from)} – ${fmtDateLong(meta.snapshot_dates.to)}`
+    : '—';
+  const revSpan = meta.reviews_period
+    ? `${meta.reviews_period.from.slice(0, 4)}–${meta.reviews_period.to.slice(0, 4)}`
+    : '—';
+
+  dom.facts.innerHTML = `
+    <div><dt>Snapshot listing</dt><dd>${esc(snap)}</dd></div>
+    <div><dt>Total listing</dt><dd>${esc(fmtInt(meta.source_rows?.listings))}</dd></div>
+    <div><dt>Riwayat ulasan</dt><dd>${esc(revSpan)} (${esc(fmtInt(meta.source_rows?.reviews_summary))})</dd></div>
+    <div><dt>Mata uang</dt><dd>${esc(meta.currency_label)}</dd></div>
   `;
 
-  if (Array.isArray(meta.notes) && meta.notes.length > 0) {
-    dom.footerNotes.innerHTML = meta.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('');
-  } else {
-    dom.footerNotes.innerHTML = '';
-  }
+  dom.footerSource.textContent = `${meta.attribution}. Data publik Airbnb untuk kota Toronto, diolah melalui agregasi kubus tanpa kolom pribadi (nama, ID host/reviewer, teks ulasan, URL, koordinat individual, atau nomor lisensi lengkap). Lisensi Data Card Kaggle dicatat terpisah oleh tim pada dokumen tugas.`;
+
+  const allNotes = [...(meta.notes || []), ...(meta.cleaning_summary || [])];
+  dom.footerNotes.innerHTML = allNotes.map((n) => `<li>${esc(n)}</li>`).join('');
 }
 
-function populateFilters(cube) {
-  const hotels = Array.from(new Set(cube.map((r) => r.hotel))).sort();
-  const years = Array.from(new Set(cube.map((r) => r.year))).sort((a, b) => a - b);
-
-  // Pill Hotel (dengan titik warna hotel yang konsisten)
-  dom.hotelPills.innerHTML =
-    `<button type="button" class="pill-btn" data-filter-hotel="ALL" aria-pressed="true">Semua</button>` +
-    hotels
+function buildFilterControls(data, nbNames, years) {
+  const rooms = ROOM_ORDER.filter((rt) => data.cube.some((r) => r.room_type === rt));
+  dom.pillsRoom.innerHTML =
+    `<button type="button" class="pill" data-room="ALL" aria-pressed="true">Semua</button>` +
+    rooms
       .map(
-        (h) => `
-        <button type="button" class="pill-btn" data-filter-hotel="${escapeHtml(h)}" aria-pressed="false">
-          <span class="pill-dot" style="background:${hotelColor(h)};" aria-hidden="true"></span>
-          <span>${escapeHtml(h.replace(' Hotel', ''))}</span>
-        </button>`
+        (rt) =>
+          `<button type="button" class="pill" data-room="${esc(rt)}" aria-pressed="false"><i class="pill-dot" style="background:${ROOM_COLOR[rt]}"></i>${esc(rt)}</button>`,
       )
       .join('');
 
-  dom.hotelPills.querySelectorAll('[data-filter-hotel]').forEach((btn) => {
-    btn.addEventListener('click', () => setFilter('hotel', btn.getAttribute('data-filter-hotel')));
+  dom.pillsHost.innerHTML =
+    `<button type="button" class="pill" data-host="ALL" aria-pressed="true">Semua</button>` +
+    HOST_ORDER.map(
+      (hs) => `<button type="button" class="pill" data-host="${esc(hs)}" aria-pressed="false">${esc(HOST_LABEL[hs])}</button>`,
+    ).join('');
+
+  dom.selNb.innerHTML =
+    `<option value="ALL">Semua wilayah (${nbNames.length})</option>` +
+    nbNames.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+
+  const yearOpts = years.map((y) => `<option value="${y}">${y}</option>`).join('');
+  dom.selYearFrom.innerHTML = yearOpts;
+  dom.selYearTo.innerHTML = yearOpts;
+
+  dom.pillsRoom.querySelectorAll('[data-room]').forEach((b) =>
+    b.addEventListener('click', () => setState({ roomType: b.dataset.room })),
+  );
+  dom.pillsHost.querySelectorAll('[data-host]').forEach((b) =>
+    b.addEventListener('click', () => setState({ hostSegment: b.dataset.host })),
+  );
+  dom.selNb.addEventListener('change', (e) => setState({ neighbourhood: e.target.value }));
+  dom.selYearFrom.addEventListener('change', (e) => {
+    const yf = Number(e.target.value);
+    const yt = getState().yearTo ?? years[years.length - 1];
+    setState({ yearFrom: yf, yearTo: Math.max(yf, yt) });
   });
-
-  // Pill Tahun
-  dom.yearPills.innerHTML =
-    `<button type="button" class="pill-btn" data-filter-year="ALL" aria-pressed="true">Semua</button>` +
-    years
-      .map(
-        (y) =>
-          `<button type="button" class="pill-btn" data-filter-year="${y}" aria-pressed="false">${y}</button>`
-      )
-      .join('');
-
-  dom.yearPills.querySelectorAll('[data-filter-year]').forEach((btn) => {
-    btn.addEventListener('click', () => setFilter('year', btn.getAttribute('data-filter-year')));
+  dom.selYearTo.addEventListener('change', (e) => {
+    const yt = Number(e.target.value);
+    const yf = getState().yearFrom ?? years[0];
+    setState({ yearFrom: Math.min(yf, yt), yearTo: yt });
   });
-
-  // Dropdown Segmen (urut berdasarkan volume booking menurun)
-  const segTotals = new Map();
-  for (const r of cube) {
-    segTotals.set(r.segment, (segTotals.get(r.segment) || 0) + r.bookings);
-  }
-  const segments = Array.from(segTotals.entries())
-    .sort((a, b) => b[1] - a[1])
-    .map(([seg]) => seg);
-
-  dom.filterSegment.innerHTML =
-    `<option value="ALL">Semua segmen (${segments.length})</option>` +
-    segments.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+  dom.btnReset.addEventListener('click', resetFilters);
 }
 
-function syncFilterControls(activeFilters, kpis) {
-  dom.hotelPills.querySelectorAll('[data-filter-hotel]').forEach((btn) => {
-    btn.setAttribute('aria-pressed', String(btn.getAttribute('data-filter-hotel') === activeFilters.hotel));
+function syncFilters(st, nowN, allN, years) {
+  dom.pillsRoom.querySelectorAll('[data-room]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.room === st.roomType));
   });
-  dom.yearPills.querySelectorAll('[data-filter-year]').forEach((btn) => {
-    btn.setAttribute('aria-pressed', String(btn.getAttribute('data-filter-year') === String(activeFilters.year)));
+  dom.pillsHost.querySelectorAll('[data-host]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.host === st.hostSegment));
   });
+  dom.selNb.value = st.neighbourhood;
+  dom.selYearFrom.value = String(st.yearFrom ?? years[0]);
+  dom.selYearTo.value = String(st.yearTo ?? years[years.length - 1]);
+  dom.btnReset.disabled = !hasActiveFilters(st);
 
-  dom.filterSegment.value = activeFilters.segment;
-  dom.btnReset.disabled = !hasActiveFilters();
-
-  const chips = [];
-  if (activeFilters.hotel !== 'ALL') {
-    chips.push({ key: 'hotel', label: activeFilters.hotel });
-  }
-  if (activeFilters.year !== 'ALL') {
-    chips.push({ key: 'year', label: `Tahun ${activeFilters.year}` });
-  }
-  if (activeFilters.segment !== 'ALL') {
-    chips.push({ key: 'segment', label: activeFilters.segment });
-  }
-
-  const chipHtml = chips
-    .map(
-      (c) =>
-        `<button type="button" class="filter-chip-remove" data-clear-key="${c.key}" title="Hapus filter ${escapeHtml(c.label)}">${escapeHtml(c.label)} <span aria-hidden="true">×</span></button>`
-    )
-    .join('');
-
-  const shareRatio = totalAllBookings > 0 ? kpis.bookingsScaled / totalAllBookings : 0;
-  const sharePctWidth = Math.max(0, Math.min(100, shareRatio * 100));
-
-  dom.filterSummary.innerHTML = `
-    ${chipHtml}
-    <span><strong>${escapeHtml(formatInt(kpis.bookingsScaled))}</strong> booking</span>
-    <span class="share-meter" title="Porsi terhadap seluruh data">
-      <span class="share-meter-track" aria-hidden="true">
-        <span class="share-meter-fill" style="width:${sharePctWidth.toFixed(1)}%;"></span>
-      </span>
-      <span>${escapeHtml(formatPct(shareRatio))}</span>
-    </span>
-  `;
-
-  dom.filterSummary.querySelectorAll('[data-clear-key]').forEach((btn) => {
-    btn.addEventListener('click', () => setFilter(btn.getAttribute('data-clear-key'), 'ALL'));
-  });
+  const share = allN ? fmtPct(nowN / allN) : '—';
+  dom.filterCount.innerHTML = `<b>${esc(fmtInt(nowN))}</b> dari ${esc(fmtInt(allN))} listing (${esc(share)})`;
 }
 
-function renderAll(activeFilters) {
-  if (!dataset || !panelInstances) return;
-  const { meta, cube, leadtimeBins } = dataset;
+function renderAll(st) {
+  if (!app) return;
+  const { data, allKpi, years, panels } = app;
+  const binW = data.meta.parameters.PRICE_BIN_WIDTH;
 
-  const filteredCube = filterCube(cube, activeFilters);
-  const filteredBins = filterLeadtimeBins(leadtimeBins, activeFilters);
-  const kpis = computeKPIs(filteredCube, meta);
+  const cubeFiltered = filterCube(data.cube, st);
+  const nowKpi = kpiValues(totals(cubeFiltered), binW);
+  syncFilters(st, nowKpi.n, allKpi.n, years);
 
-  syncFilterControls(activeFilters, kpis);
-
-  renderV0KpiCards(dom.kpiGrid, kpis, meta);
-  panelInstances.v1.render(filteredCube, meta, activeFilters);
-  panelInstances.v2.render(filteredCube, meta, activeFilters);
-  panelInstances.v3.render(filteredBins, meta, activeFilters);
-  panelInstances.v5.render(filteredCube, meta, activeFilters);
-  panelInstances.v6.render(filteredCube, meta, activeFilters);
-  panelInstances.v4.render(filteredCube, meta, activeFilters);
-  panelInstances.v7.render(filteredCube, meta, activeFilters);
-  panelInstances.v11.render(filteredCube, meta, activeFilters);
-}
-
-async function fetchJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} saat memuat ${url}`);
-  }
-  return res.json();
-}
-
-function bindEvents() {
-  dom.filterSegment.addEventListener('change', (e) => setFilter('segment', e.target.value));
-  dom.btnReset.addEventListener('click', () => resetFilters());
-
-  subscribeFilters((nextFilters) => {
-    renderAll(nextFilters);
+  renderKpi(dom.kpi, {
+    now: nowKpi,
+    all: allKpi,
+    filtered: hasCubeFilters(st),
+    meta: data.meta,
   });
 
-  let resizeRaf = null;
-  let lastWidth = window.innerWidth;
-  window.addEventListener('resize', () => {
-    if (window.innerWidth === lastWidth) return;
-    lastWidth = window.innerWidth;
-    if (resizeRaf) cancelAnimationFrame(resizeRaf);
-    resizeRaf = requestAnimationFrame(() => {
-      renderAll(getFilters());
-    });
-  });
+  // Peta & peringkat selalu menampilkan semua wilayah yang sesuai tipe kamar + segmen host
+  const nbAgg = groupTotals(filterCube(data.cube, st, ['neighbourhood']), (r) => r.neighbourhood);
+  panels.v2.render({ st, nbAgg });
+  panels.v3.render({ st, nbAgg });
+
+  // V4 selalu menampilkan 4 pita host yang sesuai tipe kamar + wilayah
+  const hostRows = filterCube(data.cube, st, ['hostSegment']);
+  panels.v4.render({ st, rows: hostRows });
+
+  panels.v1.render({ st });
+  panels.v5.render({ st, rows: cubeFiltered });
+  panels.v6.render({ st });
+  panels.v7.render({ st });
+  panels.v8.render({ st });
 }
 
-async function bootstrap() {
-  dom.appStatus.hidden = true;
-  renderSkeletons();
+let eventsBound = false;
+
+async function boot() {
+  dom.error.hidden = true;
+  showSkeletons();
 
   try {
-    const base = import.meta.env.BASE_URL || './';
-    const [meta, cube, leadtimeBins] = await Promise.all([
-      fetchJson(`${base}data/meta.json`),
-      fetchJson(`${base}data/cube.json`),
-      fetchJson(`${base}data/leadtime_bins.json`),
-    ]);
+    const data = await loadAll();
+    const binW = data.meta.parameters.PRICE_BIN_WIDTH;
+    const allKpi = kpiValues(totals(data.cube), binW);
+    const years = [...new Set(data.monthly.map((r) => r.year))].sort((a, b) => a - b);
+    const nbNames = [...new Set(data.cube.map((r) => r.neighbourhood))].sort((a, b) => a.localeCompare(b, 'id'));
+    const nbSet = new Set(nbNames);
+    const roomSet = new Set(ROOM_ORDER);
+    const hostSet = new Set(HOST_ORDER);
 
-    dataset = { meta, cube, leadtimeBins };
-    totalAllBookings = cube.reduce((sum, r) => sum + r.bookings, 0) * (meta.scale ?? 1);
+    initState((s) => {
+      const yf = s.yearFrom != null && years.includes(s.yearFrom) ? s.yearFrom : null;
+      const yt = s.yearTo != null && years.includes(s.yearTo) ? s.yearTo : null;
+      return {
+        roomType: roomSet.has(s.roomType) ? s.roomType : 'ALL',
+        hostSegment: hostSet.has(s.hostSegment) ? s.hostSegment : 'ALL',
+        neighbourhood: nbSet.has(s.neighbourhood) ? s.neighbourhood : 'ALL',
+        yearFrom: yf && yt && yf > yt ? yt : yf,
+        yearTo: yf && yt && yt < yf ? yf : yt,
+        metric: METRIC_ORDER.includes(s.metric) ? s.metric : 'k1',
+      };
+    });
 
-    renderBanners(meta);
-    renderHeaderAndFooterMeta(meta);
-    populateFilters(cube);
+    renderChrome(data.meta);
+    buildFilterControls(data, nbNames, years);
 
-    const commonOpts = {
-      onResetFilters: () => resetFilters(),
-      onSelectSegment: (seg) => toggleSegmentFilter(seg),
-      onSelectHotelYear: (hotel, year) => {
-        const cur = getFilters();
-        if (cur.hotel === hotel && String(cur.year) === String(year)) {
-          setFilter('hotel', 'ALL');
-          setFilter('year', 'ALL');
-        } else {
-          setFilter('hotel', hotel);
-          setFilter('year', String(year));
-        }
-      },
+    const metrics = makeMetrics(data.meta.parameters, data.meta.currency_label);
+    const actions = {
+      setMetric: (metric) => setState({ metric }),
+      pickNeighbourhood: toggleNeighbourhood,
+      pickHostSegment: toggleHostSegment,
+      reset: resetFilters,
     };
 
-    panelInstances = {
-      v1: createV1Panel(dom.panels.v1, commonOpts),
-      v2: createV2Panel(dom.panels.v2, commonOpts),
-      v3: createV3Panel(dom.panels.v3, commonOpts),
-      v4: createV4Panel(dom.panels.v4, commonOpts),
-      v5: createV5Panel(dom.panels.v5, commonOpts),
-      v6: createV6Panel(dom.panels.v6, commonOpts),
-      v7: createV7Panel(dom.panels.v7, commonOpts),
-      v11: createV11Panel(dom.panels.v11, commonOpts),
+    const panels = {
+      v1: createReviewsPanel(dom.panels.v1, { meta: data.meta, monthly: data.monthly, actions }),
+      v2: createScatterPanel(dom.panels.v2, { metrics, meta: data.meta, nbNames, actions }),
+      v3: createRankPanel(dom.panels.v3, { metrics, meta: data.meta, nbNames, actions }),
+      v4: createHostPanel(dom.panels.v4, { meta: data.meta, actions }),
+      v5: createPricePanel(dom.panels.v5, { meta: data.meta, actions }),
+      v6: createAvailabilityPanel(dom.panels.v6, { meta: data.meta, availability: data.availability, actions }),
+      v7: createLicensePanel(dom.panels.v7, { meta: data.meta, license: data.license, actions }),
+      v8: createCompositionPanel(dom.panels.v8, { meta: data.meta, property: data.property, actions }),
     };
 
-    renderAll(getFilters());
+    app = { data, allKpi, years, panels };
+
+    if (!eventsBound) {
+      eventsBound = true;
+      subscribe(renderAll);
+      let raf = null;
+      let lastW = window.innerWidth;
+      window.addEventListener('resize', () => {
+        if (window.innerWidth === lastW) return;
+        lastW = window.innerWidth;
+        if (raf) cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => renderAll(getState()));
+      });
+    }
+
+    renderAll(getState());
   } catch (err) {
-    console.error('[Dashboard BI] Galat pemuatan data:', err);
-    showLoadError(err);
+    console.error('[Dashboard BI Toronto] Galat pemuatan data:', err);
+    showError(err);
   }
 }
 
-bindEvents();
-bootstrap();
+boot();

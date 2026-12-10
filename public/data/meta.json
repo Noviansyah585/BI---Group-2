@@ -1,26 +1,61 @@
 {
-  "generated_at": "2026-12-06T12:18:42.498201Z",
-  "is_mock": false,
-  "sampled": false,
-  "scale": 1,
-  "source_rows": 119390,
-  "rows_used": 119390,
-  "period": {
-    "from": "2015-07",
-    "to": "2017-08"
+  "generated_at": "2026-12-10T10:40:21.660176Z",
+  "mock": false,
+  "dataset_name": "Inside Airbnb: Toronto (Sep 2026)",
+  "snapshot_dates": {
+    "from": "2026-09-17",
+    "to": "2026-09-18"
+  },
+  "reviews_period": {
+    "from": "2010-06-07",
+    "to": "2026-09-18"
+  },
+  "calendar_period": {
+    "from": "2026-09-17",
+    "to": "2027-09-17"
+  },
+  "currency_label": "CAD",
+  "attribution": "Sumber: Inside Airbnb, Toronto, Sep 2026 (CC BY 4.0), diolah",
+  "parameters": {
+    "HOST_MULTI_THRESHOLD": 2,
+    "REVIEW_RATE": 0.5,
+    "REVIEW_RATE_SENSITIVITY": [
+      0.3,
+      0.72
+    ],
+    "DEFAULT_STAY": 3,
+    "OCC_CAP": 0.7,
+    "PRICE_CAP": 1630.54,
+    "PRICE_BIN_WIDTH": 20,
+    "AVAIL_BIN_WIDTH": 30,
+    "PRIVACY_MIN_CELL_N": 5
+  },
+  "source_rows": {
+    "listings": 22050,
+    "reviews_summary": 729202,
+    "calendar": 8048251,
+    "neighbourhoods": 140
   },
   "targets": {
-    "cancellation_rate": null,
-    "pendapatan_hilang": null,
-    "realized_revenue": null,
-    "lead_time_avg": null,
-    "adr": null,
-    "lead_long_share": null
+    "k1_commercial_share": null,
+    "k2_est_occupancy": null,
+    "k3_est_revenue_total": null,
+    "k4_median_price": null,
+    "k5_avg_availability": null,
+    "k6_no_license_share": null
   },
+  "cleaning_summary": [
+    "listings.csv: 22,050 baris diproses, 0 duplikat ID dibuang.",
+    "price: 16,676 valid (0 < price <= 1630.54); 5,290 kosong dan 84 > PRICE_CAP dikeluarkan dari K3/K4/V5.",
+    "minimum_nights: 51 baris kosong diisi DEFAULT_STAY (3) untuk K2.",
+    "reviews_summary.csv: 729,202 ulasan valid (2010-06-07 s.d. 2026-09-18); 0 invalid/masa depan dibuang.",
+    "calendar.csv: 8,048,251 baris diagregasi (tanpa kolom harga pada sumber).",
+    "Privasi: seluruh kolom nama, ID host/reviewer, teks ulasan, URL, koordinat listing individual, dan nomor lisensi asli tidak diekspor."
+  ],
   "notes": [
-    "Data asli dari hotel_bookings.csv: 119,390 baris dibaca, 0 baris dibuang.",
-    "Aturan ADR: 1 baris adr < 0, 1 baris adr > 1000, dan 1,959 baris adr = 0 diberi nilai booking 0 dan dikeluarkan dari rata-rata ADR.",
-    "Booking nol malam: 715 baris (tetap dihitung, nilai 0). Baris duplikat penuh: 31,994 baris (tidak dihapus).",
-    "Kolom tidak dipakai: company (112,593 kosong), agent (16,340 kosong), country (488 kosong), children (4 kosong)."
+    "Okupansi (K2) dan pendapatan tahunan (K3) adalah estimasi model asumsi Inside Airbnb, bukan transaksi teramati.",
+    "Tren ulasan (V1) hanya mencakup listing yang masih aktif pada snapshot Sep 2026 (bias penyintas).",
+    "Kalender ke depan tidak membedakan malam terpesan dan malam diblokir host.",
+    "Mata uang harga menggunakan CAD sesuai lokasi Toronto dan dokumentasi Inside Airbnb (simbol '$' pada berkas CSV)."
   ]
 }

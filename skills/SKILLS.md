@@ -1,4 +1,4 @@
-# SKILLS.md: skill agen untuk proyek Dashboard BI Hotel
+# SKILLS.md: skill agen untuk proyek Dashboard BI Inside Airbnb Toronto
 
 Dokumen ini untuk **agen AI (Antigravity)** dan tim. Rujukan utama proyek tetap `docs/PRD.md`. Skill hanya membantu cara membangun, dan tidak boleh mengubah KPI, angka, atau ruang lingkup di PRD.
 
@@ -56,7 +56,7 @@ Skill adalah instruksi dan kadang skrip yang dijalankan di komputer anggota tim.
 
 ## Cara memakai skill selama pengembangan
 
-Gunakan `d3-viz` saat menulis atau mengubah komponen grafik di `src/`. Gunakan `impeccable` setelah satu panel selesai, dengan `/impeccable critique` untuk tinjauan UX dan `/impeccable audit` untuk kualitas teknis, lalu `/impeccable polish` sebelum rilis. Gunakan `ui-ux-pro-max` hanya untuk memilih palet dan jenis grafik di awal. Hasil skill tidak boleh bertentangan dengan PRD: angka dashboard hanya boleh berasal dari JSON hasil `scripts/build_data.py`, grafik harus aman buta warna, dan anotasi anomali Non Refund wajib bila panel deposit dibuat.
+Gunakan `d3-viz` saat menulis atau mengubah komponen grafik di `src/`. Gunakan `impeccable` setelah satu panel selesai, dengan `/impeccable critique` untuk tinjauan UX dan `/impeccable audit` untuk kualitas teknis, lalu `/impeccable polish` sebelum rilis. Gunakan `ui-ux-pro-max` hanya untuk memilih palet dan jenis grafik di awal. Hasil skill tidak boleh bertentangan dengan PRD: angka dashboard hanya boleh berasal dari JSON hasil `scripts/build_data.py`, grafik harus aman buta warna, dan anotasi catatan metodologi estimasi wajib pada setiap panel yang memakai KPI estimasi.
 
 ## Prompt untuk ditempel ke Antigravity
 

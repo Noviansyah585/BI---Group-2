@@ -1,9 +1,9 @@
 {
-  "name": "dashboard-bi-pembatalan-hotel",
-  "version": "0.1.0",
+  "name": "dashboard-bi-inside-airbnb-toronto",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Dashboard BI Pembatalan Booking Hotel berbasis Vite + D3 v7 statis",
+  "description": "Dashboard BI Inside Airbnb Toronto (Sep 2026) berbasis Vite + vanilla JS + D3 v7",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -12,8 +12,7 @@
     "check": "npm run validate && npm run build"
   },
   "dependencies": {
-    "d3": "^7.9.0",
-    "d3-sankey": "^0.12.3"
+    "d3": "^7.9.0"
   },
   "devDependencies": {
     "vite": "^6.3.5"

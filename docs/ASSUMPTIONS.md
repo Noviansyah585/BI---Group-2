@@ -1,35 +1,12 @@
-# ASSUMPTIONS.md
+# ASSUMPTIONS.md: Catatan Asumsi Teknis (Inside Airbnb Toronto, Sep 2026)
 
-Dokumen ini mencatat seluruh asumsi, keputusan teknis, serta hasil pemeriksaan keamanan skill selama tahap Prompt 1 (pembangunan dashboard terhadap kontrak data memakai data contoh / mock).
+Dokumen ini mencatat asumsi teknis dan keputusan desain yang diambil selama perombakan pipeline, kontrak data, dan dashboard Inside Airbnb Toronto (PRD v2.1).
 
-## 1. Pemasangan dan Audit Keamanan Skill
-
-- **Skill yang dipasang** ke `.agents/skills/`: `impeccable` (commit `2c8eadfe116fd49e53ac8bc7e0b90495758335e5`, lisensi Apache-2.0) dan `d3-viz` (commit `e198c87d03f1c9811acbff681886fac24baee53d`, tidak ada file `LICENSE` di repo sumber). Skill opsional `ui-ux-pro-max` tidak dipasang sesuai aturan Prompt 1 ("Jangan memasang skill lain").
-- **Temuan keamanan pada `impeccable`**: skrip peluncur `scripts/impeccable` dan `scripts/impeccable.cmd` pada repo hulu memiliki mekanisme fallback untuk mengunduh biner eksternal (`impeccable-windows-x64.exe`) dari GitHub Releases ke `%USERPROFILE%\.impeccable\bin\` (di luar repo) lalu menjalankannya. Mengikuti aturan keamanan di `SKILLS.md` dan `ANTIGRAVITY_PROMPT.md`, folder `scripts/` tidak disalin maupun dieksekusi; hanya `SKILL.md`, `reference/`, dan `agents/` (panduan teks murni) yang dipasang ke `.agents/skills/impeccable/` dan diterapkan langsung pada proses desain, kritik, dan audit.
-- **Temuan keamanan pada `d3-viz`**: tidak mengandung skrip eksekusi, tidak melakukan panggilan jaringan, dan tidak mengakses berkas di luar repo. Namun berkas `LICENSE` tidak tersedia di repo sumber — tim perlu mengonfirmasi apakah penggunaan panduan ini diizinkan untuk laporan/lampiran.
-
-## 2. Repositori Git dan Lokasi Berkas Awal
-
-- Pengguna meminta pengerjaan difokuskan pada pengembangan aplikasi terlebih dahulu sebelum inisialisasi repositori Git/GitHub, sehingga `git init` dan commit per panel ditunda sampai tim siap membuat repo.
-- `docs/PRD.md`, `docs/WORKFLOW.md`, `skills/SKILLS.md`, dan `DATA/hotel_bookings.csv` dibiarkan utuh tanpa diubah.
-
-## 3. Data Contoh (Mock) dan Validator Kontrak
-
-- `scripts/make_mock_data.py` menggunakan pustaka standar Python saja (`random.Random(seed=2026)`) agar dapat dijalankan tanpa dependensi eksternal tambahan.
-- Data mock meniru struktur data asli: 2 hotel (`City Hotel`, `Resort Hotel`), 26 bulan (`2015-07` sampai `2017-08`), 8 segmen pasar, 5 saluran distribusi, serta sebagian kombinasi sengaja kosong (misalnya `Resort Hotel × Aviation`, sebagian bulan pada `Undefined` dan `Complementary`) agar keadaan kosong dan titik sampel kecil (`bookings < 30`) pada V1 dapat diuji secara nyata.
-- `scripts/run_validate.mjs` mencari Python 3 secara berurutan dari `$env:PYTHON`, `python3`, `python`, lalu jalur instalasi lokal `C:\laragon\bin\python\python-3.13\python.exe` agar perintah `npm run check` berjalan mulus pada mesin ini maupun mesin anggota tim lain.
-
-## 4. Perhitungan KPI dan Konsistensi Antarpanel
-
-- Seluruh angka di UI berasal murni dari `public/data/{meta,cube,leadtime_bins}.json` melalui satu store filter global (`src/state/store.js`).
-- Nilai rasio dan rata-rata (Cancellation Rate, Rata-rata Lead Time, ADR, Proporsi Lead Time > 90 hari) **tidak** dikalikan `meta.scale`; nilai jumlah (booking, status Sankey, Pendapatan Hilang, Realized Revenue) **dikalikan** `meta.scale`.
-- Pada V1, deteksi titik sampel kecil (`bookings < 30`) dievaluasi terhadap jumlah observasi mentah (`bookings` sebelum dikalikan `meta.scale`) agar tetap mencerminkan ukuran sampel statistik sebenarnya saat `meta.sampled = true`.
-- Pada V2 mode Segmen Pasar, data yang ditampilkan mengikuti filter global saat ini sehingga angka total pada tabel "Lihat data" V2 selalu 100% konsisten dengan V0 dan panel lain; klik pada batang segmen yang sedang aktif akan mereset filter segmen ke `Semua`.
-- Pada V3, `leadtime_bins.json` dikelompokkan per bin 30 hari (`0..360+`) dan dinormalkan masing-masing terhadap total kelompok Batal dan Tidak Batal (100% per kelompok), dengan garis penanda 90 hari jatuh tepat pada batas antara bin `60–89` dan `90–119`.
-- Karena `meta.targets.<kpi>` bernilai `null`, setiap kartu KPI menampilkan `"Baseline/target belum ditetapkan"` tanpa mengarang angka target.
-
-## 5. Palet Warna, Tata Letak, dan Aksesibilitas
-
-- Palet memakai kombinasi aman buta warna berbasis Okabe-Ito + Paul Tol Wine agar peran hotel (`City Hotel` `#0072B2`, `Resort Hotel` `#882255`) tidak tertukar dengan status/hasil (`Check-Out` / `Realized Revenue` `#009E73`, `Canceled` / `Pendapatan Hilang` `#D55E00`, `No-Show` `#E69F00`).
-- Skala sekuensial V4 dan V11 memakai ColorBrewer `YlOrBr` dengan pemilihan warna teks otomatis berdasarkan luminansi relatif (WCAG AA).
-- Pengujian otomatis lintas-panel sudah memverifikasi seluruh 108 kombinasi filter (`hotel × year × segment`) dengan 0 ketidakcocokan, termasuk 4 kombinasi kosong dan 236 titik sampel kecil. Pemeriksaan visual otomatis via Chrome DevTools belum dapat dijalankan karena Chrome remote debugging (`DevToolsActivePort`) tidak aktif di komputer pengguna; disarankan pengguna menjalankan `npm run dev` dan memeriksa tampilan akhir secara langsung di Chrome dan Firefox.
+1. **Mata uang harga (`CAD`)**: Berkas `listings.csv` mencantumkan simbol `$` pada 16.760 harga valid. Atas keputusan tim (sesuai lokasi Toronto dan dokumentasi Inside Airbnb bahwa harga memakai mata uang lokal), label mata uang di `config.json` dan dashboard ditetapkan menjadi `"CAD"`.
+2. **Batas atas harga (`PRICE_CAP = 1630.54`)**: Mengikuti usulan PRD bagian 5 (persentil 99,5 harga valid hasil `scripts/profile.py`, memotong 84 listing outlier tertinggi hingga `$9.049,10`). Dapat diubah kapan saja lewat `config.json` lalu menjalankan ulang `scripts/build_data.py`.
+3. **Penanganan 51 baris `minimum_nights` kosong**: Diisi `DEFAULT_STAY = 3` khusus dalam rumus K2 (`stay = max(DEFAULT_STAY, minimum_nights)`) agar listing tersebut tetap terhitung pada K2 tanpa membuang baris.
+4. **Penyembunyian sel wilayah `n < 5` vs konsistensi total**: `cube_listings.json` menyimpan seluruh hitungan agregat non-PII (0 kolom sensitif, 0 koordinat listing) agar total KPI kota Toronto selalu sama persis dengan 22.050 listing (`validate.py` toleransi 0). Aturan penyembunyian `n < 5` diterapkan pada lapisan tampilan tingkat wilayah (V2, V3, V11) dengan label `"n < 5, disembunyikan"`.
+5. **Ruang lingkup filter V1 (`monthly_reviews.json`)**: Dimensi V1 adalah `ym × room_type × host_segment` (192,5 KB) agar ukuran total JSON tetap jauh di bawah 3 MB. UI V1 wajib menyatakan `"tidak terpengaruh filter wilayah"` sesuai PRD bagian 6 & 8.
+6. **Jalur data mentah (`DATA/` dan `data/raw/`)**: Karena tim menaruh CSV di `DATA/`, kedua folder dimasukkan ke `.gitignore`, dan skrip `profile.py`, `build_data.py`, serta `validate.py` otomatis mendukung keduanya.
+7. **Status visualisasi (`src/` & `index.html`) dan keputusan Target C3**: Seluruh panel Must (V0–V4, dengan V2 berupa diagram pencar wilayah atas persetujuan tim) dan Should (V5–V8) telah dibangun dengan Vite + vanilla JS + D3 v7 di `src/` berdasarkan `docs/DATA_CONTRACT.md`. Untuk Target C3, tim memilih **Opsi B** (pertahankan K1–K6 dengan acuan antarwilayah M3 / benchmark bersumber M5 sambil menunggu konfirmasi asdos), sehingga `meta.targets` dibiarkan `null` hingga angka target dikonfirmasi.
+8. **Audit keamanan skill**: `.agents/skills/impeccable` (Apache-2.0, tanpa folder `scripts/` peluncur biner eksternal) dan `.agents/skills/d3-viz` (tanpa file `LICENSE` di repo sumber) tetap terpasang sejak tahap sebelumnya.

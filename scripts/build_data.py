@@ -1,342 +1,631 @@
-"""Pipeline data asli (Prompt 2) sesuai docs/DATA_CONTRACT.md dan docs/PRD.md.
+"""Pipeline data nyata Inside Airbnb Toronto (Sep 2026) sesuai docs/DATA_CONTRACT.md.
 
-Membaca CSV hotel booking, menerapkan aturan pembersihan terdokumentasi tanpa
-membuang baris, menghasilkan:
-  - public/data/meta.json (is_mock = false)
-  - public/data/cube.json
-  - public/data/leadtime_bins.json
-  - docs/cleaning-log.md
+ATURAN PRIVASI KERAS (AGENTS.md aturan 5):
+- Membaca CSV hanya dengan allowlist kolom eksplisit.
+- Kolom sensitif (host_name, host_about, reviewer_name, reviewer_id, comments,
+  host_id, host_profile_id, URL gambar/profil, teks bebas, latitude/longitude,
+  nomor lisensi lengkap) tidak pernah dicetak atau ditulis ke JSON maupun log.
+- Seluruh baris diagregasi (tanpa sampling) memakai pembacaan streaming.
 
 Pemakaian:
-    python scripts/build_data.py --input DATA/hotel_bookings.csv --population-size 119390 --out public/data
+    python scripts/build_data.py --input-dir DATA --config config.json --out public/data
 """
 import argparse
 import csv
 import json
+import math
+import re
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-MONTH_TO_NUM = {
-    "January": 1,
-    "February": 2,
-    "March": 3,
-    "April": 4,
-    "May": 5,
-    "June": 6,
-    "July": 7,
-    "August": 8,
-    "September": 9,
-    "October": 10,
-    "November": 11,
-    "December": 12,
+csv.field_size_limit(min(sys.maxsize, 10_000_000))
+
+FORBIDDEN_COLUMNS = {
+    "host_name",
+    "host_about",
+    "reviewer_name",
+    "reviewer_id",
+    "comments",
+    "host_id",
+    "host_profile_id",
+    "host_url",
+    "host_profile_url",
+    "listing_url",
+    "picture_url",
+    "host_picture_url",
+    "host_thumbnail_url",
+    "name",
+    "description",
+    "neighborhood_overview",
+    "latitude",
+    "longitude",
 }
 
+LISTINGS_ALLOWLIST = [
+    "id",
+    "last_scraped",
+    "neighbourhood_cleansed",
+    "room_type",
+    "property_type",
+    "price",
+    "minimum_nights",
+    "availability_365",
+    "number_of_reviews_ltm",
+    "review_scores_rating",
+    "license",
+    "calculated_host_listings_count",
+]
 
-def is_missing(val: str | None) -> bool:
-    if val is None:
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+STR_RE = re.compile(r"^STR-\d{4}-[A-Z0-9]{6}$", re.IGNORECASE)
+
+
+def is_empty(v: str | None) -> bool:
+    if v is None:
         return True
-    s = val.strip()
-    return s == "" or s.upper() in {"NULL", "NA", "NAN", "NONE"}
+    s = v.strip()
+    return s == "" or s.upper() in {"NA", "N/A", "NULL", "NAN", "NONE"}
 
 
-def bin_for_lead_time(days: int) -> int:
-    if days >= 360:
-        return 360
-    if days < 0:
-        return 0
-    return (days // 30) * 30
+def parse_price(raw: str | None) -> float | None:
+    if is_empty(raw):
+        return None
+    cleaned = re.sub(r"[^0-9.\-]", "", raw.strip())
+    if cleaned in {"", ".", "-", "-."}:
+        return None
+    try:
+        val = float(cleaned)
+        return val if math.isfinite(val) else None
+    except ValueError:
+        return None
 
 
-def write_cleaning_log(log_path: Path, stats: dict, input_path: Path) -> None:
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+def to_host_segment(cnt: int) -> str:
+    if cnt <= 1:
+        return "1"
+    if cnt <= 3:
+        return "2-3"
+    if cnt <= 9:
+        return "4-9"
+    return "10+"
+
+
+def classify_license(raw: str | None) -> str:
+    if is_empty(raw):
+        return "Tidak tercantum"
+    s = raw.strip()
+    low = s.lower()
+    if "exempt" in low:
+        return "Dikecualikan (Exempt)"
+    if STR_RE.match(s) or low.startswith("str-"):
+        return "Tercantum (STR)"
+    return "Lainnya"
+
+
+def resolve_input_dir(arg_dir: str | None) -> Path:
+    if arg_dir:
+        p = Path(arg_dir)
+        if p.is_dir():
+            return p
+        raise SystemExit(f"[build_data] Direktori input tidak ditemukan: {p}")
+    for candidate in (Path("data/raw"), Path("DATA")):
+        if (candidate / "listings.csv").is_file():
+            return candidate
+    raise SystemExit("[build_data] Tidak menemukan listings.csv di data/raw/ maupun DATA/")
+
+
+def write_cleaning_log(path: Path, cfg: dict, counts: dict, input_dir: Path, generated_at: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        "# Cleaning Log: Pipeline Data Hotel Booking",
+        "# Cleaning Log: Pipeline Inside Airbnb Toronto (Sep 2026)",
         "",
-        f"- Sumber CSV: `{input_path}`",
-        f"- Dibuat pada: `{stats['generated_at']}`",
-        f"- Baris dibaca: **{stats['rows_used']:,}** | Baris dibuang: **0**",
+        f"- Sumber folder: `{input_dir}` (tidak di-commit ke git)",
+        f"- Dihasilkan oleh: `scripts/build_data.py` pada `{generated_at}`",
+        f"- Parameter (`config.json`): `HOST_MULTI_THRESHOLD={cfg['HOST_MULTI_THRESHOLD']}`, "
+        f"`REVIEW_RATE={cfg['REVIEW_RATE']}` (sensitivitas {cfg['REVIEW_RATE_SENSITIVITY']}), "
+        f"`DEFAULT_STAY={cfg['DEFAULT_STAY']}`, `OCC_CAP={cfg['OCC_CAP']}`, `PRICE_CAP={cfg['PRICE_CAP']}`",
         "",
-        "## Ringkasan Aturan Pembersihan dan Dampak",
+        "## Ringkasan Aturan Cleaning dan Dampak (Terverifikasi dari Skrip)",
         "",
-        "| Kolom / Aspek | Temuan (jumlah baris) | Keputusan | Alasan |",
-        "|---|---:|---|---|",
-        f"| Baris duplikat penuh | {stats['duplicate_rows']:,} | Tidak dihapus | Tidak ada kolom ID booking unik sehingga baris identik dapat mewakili reservasi terpisah |",
-        f"| `adr < 0` | {stats['adr_neg']:,} | Nilai booking = 0; dikeluarkan dari `adr_sum_co` & `adr_n_co` | Harga negatif tidak valid untuk pendapatan maupun rata-rata ADR |",
-        f"| `adr > 1000` (ekstrem) | {stats['adr_gt_1000']:,} | Nilai booking = 0; dikeluarkan dari `adr_sum_co` & `adr_n_co` | Outlier ekstrem (mis. 5.400) mendistorsi KPI uang dan ADR |",
-        f"| `adr == 0` | {stats['adr_zero']:,} | Nilai booking = 0; dikeluarkan dari `adr_sum_co` & `adr_n_co` | Tarif nol tidak dihitung dalam rata-rata ADR sesuai kontrak |",
-        f"| Nol malam menginap (`weekend + week == 0`) | {stats['zero_nights']:,} | Tetap dihitung sebagai booking; nilai booking = 0 | Tetap merupakan catatan reservasi historis |",
-        f"| Tanpa tamu (`adults + children + babies == 0`) | {stats['zero_guests']:,} | Tetap dihitung sebagai booking | Dicatat sebagai anomali data tanpa menghapus baris |",
-        f"| `company` kosong / NULL | {stats['company_missing']:,} | Tidak dipakai sebagai dimensi | Mayoritas kosong sehingga tidak dimasukkan ke kubus |",
-        f"| `agent` kosong / NULL | {stats['agent_missing']:,} | Tidak dipakai sebagai dimensi | Di luar lingkup dimensi kubus kontrak data |",
-        f"| `country` kosong / NULL | {stats['country_missing']:,} | Tidak dipakai di kubus saat ini | Panel peta negara berada di luar lingkup Must & Should |",
-        f"| `children` kosong / NA | {stats['children_missing']:,} | Tidak dipakai di kubus (diperlakukan 0 saat cek tamu) | Tidak memengaruhi enam KPI utama |",
+        "| Kolom / Berkas | Temuan | Keputusan | Alasan | Dampak (Jumlah Baris) |",
+        "|---|---|---|---|---:|",
+        f"| `listings.id` | Duplikat ID listing | Cek duplikat; jika ada, simpan kemunculan pertama | Menjaga grain 1 baris = 1 listing unik | {counts['dup_listing_ids']:,} baris dibuang |",
+        f"| Kolom sensitif (`listings.csv`, `reviews.csv`) | 13 kolom sensitif di listings, 3 di reviews | Tidak dibaca (allowlist eksplisit) dan memakai `reviews_summary.csv` | Kepatuhan privasi (`AGENTS.md` aturan 5) | 100% dikecualikan dari seluruh JSON |",
+        f"| `listings.price` kosong | Nilai kosong/NA | Dikeluarkan dari K3, K4, V5, V10; tetap dihitung di K1, K5, K6 | Harga tidak tersedia tidak boleh diisi angka rekaan | {counts['price_missing']:,} listing |",
+        f"| `listings.price <= 0` | Harga nol atau negatif | Dikeluarkan dari K3, K4, V5, V10 | Tidak valid untuk tarif malam | {counts['price_le_zero']:,} listing |",
+        f"| `listings.price > PRICE_CAP` ({cfg['PRICE_CAP']}) | Outlier di atas persentil 99,5 | Dikeluarkan dari K3, K4, V5, V10; tetap dihitung di K1, K5, K6 | Mencegah distorsi ekstrem pada estimasi pendapatan & histogram | {counts['price_above_cap']:,} listing |",
+        f"| `listings.minimum_nights` kosong | Nilai kosong | Diisi `DEFAULT_STAY` ({cfg['DEFAULT_STAY']} malam) khusus untuk rumus K2 | Mencegah nilai `NaN` pada estimasi okupansi tanpa membuang listing | {counts['min_nights_missing']:,} listing |",
+        f"| `listings.availability_365` | Cek rentang `0..365` | Nilai di luar `0..365` dikeluarkan dari K5 & V6 | Ketersediaan tahunan harus pada rentang 0–365 hari | {counts['avail_oob']:,} listing |",
+        f"| `listings.number_of_reviews_ltm` kosong | Cek nilai kosong | Dianggap `0` | Sesuai PRD bagian 9 | {counts['reviews_ltm_missing']:,} listing |",
+        f"| `listings.license` | Kosong / STR / Exempt / Lainnya | Diklasifikasikan ke 4 kategori netral tanpa mencetak nomor lisensi | K6 & V7 memakai bahasa netral & menjaga privasi | {counts['license_missing']:,} tanpa nomor tercantum |",
+        f"| `reviews_summary.date` | Cek tanggal tidak valid / melebihi `last_scraped` | Baris tidak valid atau di masa depan dibuang | Menjaga integritas tren bulanan V1 | {counts['reviews_invalid_or_future']:,} baris dibuang; {counts['reviews_orphan']:,} tanpa ID listing |",
+        f"| `calendar.csv` | Tidak ada kolom `price` / `adjusted_price` | Hanya agregasi `% hari tersedia` & rata-rata `minimum_nights` harian (V9) | Menyesuaikan skema aktual berkas Kaggle (`8.048.251` baris diproses streaming) | {counts['calendar_rows']:,} baris diagregasi ke 366 hari |",
         "",
-        "## Verifikasi Total Populasi",
+        "## Penanganan Data Besar (Alasan Arsitektur)",
         "",
-        f"- Total bookings: **{stats['total_bookings']:,}**",
-        f"- Check-Out: **{stats['total_check_out']:,}**",
-        f"- Canceled (`is_canceled = 1`): **{stats['total_canceled']:,}** "
-        f"({stats['total_canceled_only']:,} Canceled + {stats['total_no_show']:,} No-Show)",
-        f"- Cancellation Rate: **{stats['cancellation_rate_pct']:.2f}%**",
+        "`calendar.csv` (278,20 MB, 8.048.251 baris) dan `reviews_summary.csv` (17,39 MB, 729.202 baris) diproses secara **streaming baris per baris** menggunakan pustaka standar Python `csv.reader`, sehingga penggunaan memori tetap rendah tanpa ketergantungan eksternal tambahan.",
         "",
     ]
-    log_path.write_text("\n".join(lines), encoding="utf-8")
+    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bangun public/data/*.json dari CSV asli sesuai kontrak data")
-    parser.add_argument("--input", default="data/raw/hotels.csv", help="Path berkas CSV mentah")
-    parser.add_argument("--population-size", type=int, default=119390, help="Jumlah baris populasi penuh")
+    parser = argparse.ArgumentParser(description="Bangun seluruh JSON agregat Inside Airbnb Toronto ke public/data/")
+    parser.add_argument("--input-dir", default=None, help="Direktori CSV mentah (default: data/raw atau DATA)")
+    parser.add_argument("--config", default="config.json", help="Path berkas parameter config.json")
     parser.add_argument("--out", default="public/data", help="Direktori keluaran JSON")
-    parser.add_argument("--cleaning-log", default="docs/cleaning-log.md", help="Path log pembersihan")
+    parser.add_argument("--cleaning-log", default="docs/cleaning-log.md", help="Path output cleaning log")
     args = parser.parse_args()
 
-    input_path = Path(args.input)
-    if not input_path.is_file():
-        print(f"[build_data] Berkas input tidak ditemukan: {input_path}", file=sys.stderr)
-        sys.exit(1)
+    input_dir = resolve_input_dir(args.input_dir)
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
 
-    cube_acc: dict[tuple, dict] = {}
-    bins_acc: dict[tuple, int] = defaultdict(int)
-    seen_rows: Counter[tuple[str, ...]] = Counter()
+    host_thresh = int(cfg["HOST_MULTI_THRESHOLD"])
+    review_rate = float(cfg["REVIEW_RATE"])
+    rr_low, rr_high = [float(x) for x in cfg["REVIEW_RATE_SENSITIVITY"]]
+    default_stay = int(cfg["DEFAULT_STAY"])
+    occ_cap = float(cfg["OCC_CAP"])
+    price_cap = float(cfg["PRICE_CAP"])
+    price_bin_w = int(cfg["PRICE_BIN_WIDTH"])
+    avail_bin_w = int(cfg["AVAIL_BIN_WIDTH"])
 
-    stats = {
-        "rows_used": 0,
-        "adr_neg": 0,
-        "adr_gt_1000": 0,
-        "adr_zero": 0,
-        "zero_nights": 0,
-        "zero_guests": 0,
-        "company_missing": 0,
-        "agent_missing": 0,
-        "country_missing": 0,
-        "children_missing": 0,
-        "total_bookings": 0,
-        "total_canceled": 0,
-        "total_canceled_only": 0,
-        "total_no_show": 0,
-        "total_check_out": 0,
+    counts = {
+        "listings_raw": 0,
+        "listings_used": 0,
+        "dup_listing_ids": 0,
+        "price_missing": 0,
+        "price_le_zero": 0,
+        "price_above_cap": 0,
+        "price_valid": 0,
+        "min_nights_missing": 0,
+        "avail_oob": 0,
+        "reviews_ltm_missing": 0,
+        "license_missing": 0,
+        "reviews_raw": 0,
+        "reviews_used": 0,
+        "reviews_invalid_or_future": 0,
+        "reviews_orphan": 0,
+        "calendar_rows": 0,
     }
 
-    yms: set[str] = set()
+    # --- 1. Baca listings.csv dengan allowlist eksplisit ---
+    listings_path = input_dir / "listings.csv"
+    listing_meta_map: dict[str, tuple[str, str]] = {}  # id -> (room_type, host_segment)
+    seen_ids: set[str] = set()
+    scraped_dates: list[str] = []
+    raw_property_counter = Counter()
+    parsed_listings: list[dict] = []
 
-    with input_path.open("r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        for raw in reader:
-            stats["rows_used"] += 1
-            seen_rows[tuple(raw.values())] += 1
+    with listings_path.open("r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader)
+        idx = {c: header.index(c) for c in LISTINGS_ALLOWLIST if c in header and c not in FORBIDDEN_COLUMNS}
 
-            # Cek kolom yang tidak dipakai untuk catatan cleaning log
-            if is_missing(raw.get("company")):
-                stats["company_missing"] += 1
-            if is_missing(raw.get("agent")):
-                stats["agent_missing"] += 1
-            if is_missing(raw.get("country")):
-                stats["country_missing"] += 1
-            children_missing = is_missing(raw.get("children"))
-            if children_missing:
-                stats["children_missing"] += 1
+        for row in reader:
+            counts["listings_raw"] += 1
+            lid = row[idx["id"]].strip()
+            if lid in seen_ids:
+                counts["dup_listing_ids"] += 1
+                continue
+            seen_ids.add(lid)
+            counts["listings_used"] += 1
 
-            hotel = raw["hotel"].strip()
-            is_canceled = int(raw["is_canceled"])
-            lead_time = int(float(raw["lead_time"]))
-            year = int(raw["arrival_date_year"])
-            month = MONTH_TO_NUM[raw["arrival_date_month"].strip()]
-            ym = f"{year}-{month:02d}"
-            yms.add(ym)
+            ls = row[idx["last_scraped"]].strip()
+            if DATE_RE.match(ls):
+                scraped_dates.append(ls)
 
-            weekend_n = int(float(raw["stays_in_weekend_nights"]))
-            week_n = int(float(raw["stays_in_week_nights"]))
-            nights = weekend_n + week_n
-            if nights == 0:
-                stats["zero_nights"] += 1
+            nb = row[idx["neighbourhood_cleansed"]].strip()
+            rt = row[idx["room_type"]].strip()
+            pt = row[idx["property_type"]].strip()
+            raw_property_counter[pt] += 1
 
-            adults = int(float(raw["adults"]))
-            children = 0 if children_missing else int(float(raw["children"]))
-            babies = int(float(raw["babies"]))
-            if adults + children + babies == 0:
-                stats["zero_guests"] += 1
+            hc_raw = row[idx["calculated_host_listings_count"]].strip()
+            hc = int(float(hc_raw)) if not is_empty(hc_raw) else 1
+            hseg = to_host_segment(hc)
+            listing_meta_map[lid] = (rt, hseg)
 
-            segment = raw["market_segment"].strip()
-            channel = raw["distribution_channel"].strip()
-            status = raw["reservation_status"].strip()
-            adr = float(raw["adr"])
+            is_commercial = 1 if (rt == "Entire home/apt" and hc >= host_thresh) else 0
 
-            # Aturan pembersihan ADR
-            if adr < 0:
-                stats["adr_neg"] += 1
-                valid_adr_for_value = False
-                valid_adr_for_mean = False
-            elif adr > 1000:
-                stats["adr_gt_1000"] += 1
-                valid_adr_for_value = False
-                valid_adr_for_mean = False
-            elif adr == 0:
-                stats["adr_zero"] += 1
-                valid_adr_for_value = False
-                valid_adr_for_mean = False
+            lic_cat = classify_license(row[idx["license"]])
+            no_license = 1 if lic_cat == "Tidak tercantum" else 0
+            if no_license:
+                counts["license_missing"] += 1
+
+            av_raw = row[idx["availability_365"]].strip()
+            av = int(float(av_raw)) if not is_empty(av_raw) else -1
+            if not (0 <= av <= 365):
+                counts["avail_oob"] += 1
+                av = None
+
+            mn_raw = row[idx["minimum_nights"]].strip()
+            if is_empty(mn_raw):
+                counts["min_nights_missing"] += 1
+                mn = default_stay
             else:
-                valid_adr_for_value = True
-                valid_adr_for_mean = True
+                mn = max(1, int(float(mn_raw)))
 
-            booking_val = (adr * nights) if valid_adr_for_value else 0.0
+            rltm_raw = row[idx["number_of_reviews_ltm"]].strip()
+            if is_empty(rltm_raw):
+                counts["reviews_ltm_missing"] += 1
+                rltm = 0
+            else:
+                rltm = max(0, int(float(rltm_raw)))
 
-            is_no_show = 1 if status == "No-Show" else 0
-            is_check_out = 1 if status == "Check-Out" else 0
-            if status == "Canceled":
-                stats["total_canceled_only"] += 1
+            stay = max(default_stay, mn)
+            occ = min((rltm / review_rate) * stay / 365.0, occ_cap)
+            occ_rr_low = min((rltm / rr_low) * stay / 365.0, occ_cap)
+            occ_rr_high = min((rltm / rr_high) * stay / 365.0, occ_cap)
 
-            stats["total_bookings"] += 1
-            stats["total_canceled"] += is_canceled
-            stats["total_no_show"] += is_no_show
-            stats["total_check_out"] += is_check_out
+            p_raw = row[idx["price"]]
+            price_val = None
+            if is_empty(p_raw):
+                counts["price_missing"] += 1
+            else:
+                pv = parse_price(p_raw)
+                if pv is None or pv <= 0:
+                    counts["price_le_zero"] += 1
+                elif pv > price_cap:
+                    counts["price_above_cap"] += 1
+                else:
+                    price_val = pv
+                    counts["price_valid"] += 1
 
-            grain = (hotel, year, month, ym, segment, channel)
-            cell = cube_acc.get(grain)
-            if cell is None:
-                cell = {
-                    "hotel": hotel,
-                    "year": year,
-                    "month": month,
-                    "ym": ym,
-                    "segment": segment,
-                    "channel": channel,
-                    "bookings": 0,
-                    "canceled": 0,
-                    "no_show": 0,
-                    "check_out": 0,
-                    "lead_sum_all": 0,
-                    "lead_sum_canceled": 0,
-                    "lead_long": 0,
-                    "rev_lost": 0.0,
-                    "rev_realized": 0.0,
-                    "adr_sum_co": 0.0,
-                    "adr_n_co": 0,
-                }
-                cube_acc[grain] = cell
+            est_rev = (occ * 365.0 * price_val) if price_val is not None else None
 
-            cell["bookings"] += 1
-            cell["canceled"] += is_canceled
-            cell["no_show"] += is_no_show
-            cell["check_out"] += is_check_out
-            cell["lead_sum_all"] += lead_time
-            if is_canceled == 1:
-                cell["lead_sum_canceled"] += lead_time
-                cell["rev_lost"] += booking_val
-            if lead_time > 90:
-                cell["lead_long"] += 1
-            if is_check_out == 1:
-                cell["rev_realized"] += booking_val
-                if valid_adr_for_mean:
-                    cell["adr_sum_co"] += adr
-                    cell["adr_n_co"] += 1
+            rs_raw = row[idx["review_scores_rating"]].strip()
+            rating = float(rs_raw) if not is_empty(rs_raw) else None
 
-            bins_acc[(hotel, year, segment, is_canceled, bin_for_lead_time(lead_time))] += 1
+            parsed_listings.append({
+                "room_type": rt,
+                "host_segment": hseg,
+                "neighbourhood": nb,
+                "property_type": pt,
+                "is_commercial": is_commercial,
+                "lic_cat": lic_cat,
+                "no_license": no_license,
+                "availability": av,
+                "occ": occ,
+                "occ_rr_low": occ_rr_low,
+                "occ_rr_high": occ_rr_high,
+                "price": price_val,
+                "est_rev": est_rev,
+                "rating": rating,
+            })
 
-    # Hitung duplikat penuh (baris berlebih di luar kemunculan pertama)
-    stats["duplicate_rows"] = sum(cnt - 1 for cnt in seen_rows.values() if cnt > 1)
-    stats["cancellation_rate_pct"] = (
-        stats["total_canceled"] / stats["total_bookings"] * 100.0
-        if stats["total_bookings"]
-        else 0.0
-    )
+    print(f"[build_data] listings.csv: {counts['listings_raw']:,} dibaca -> {counts['listings_used']:,} unik "
+          f"(harga valid: {counts['price_valid']:,}, kosong: {counts['price_missing']:,}, >cap: {counts['price_above_cap']:,})")
 
-    # Pemeriksaan angka acuan data penuh sesuai Prompt 2
-    if stats["rows_used"] == 119390:
-        expected = {
-            "total_bookings": 119390,
-            "total_canceled": 44224,
-            "total_canceled_only": 43017,
-            "total_no_show": 1207,
-            "total_check_out": 75166,
-            "cr_2dec": 37.04,
-        }
-        actual = {
-            "total_bookings": stats["total_bookings"],
-            "total_canceled": stats["total_canceled"],
-            "total_canceled_only": stats["total_canceled_only"],
-            "total_no_show": stats["total_no_show"],
-            "total_check_out": stats["total_check_out"],
-            "cr_2dec": round(stats["cancellation_rate_pct"], 2),
-        }
-        if actual != expected:
-            print("[build_data] GAGAL: angka data penuh tidak cocok dengan acuan Prompt 2!", file=sys.stderr)
-            print(f"  Expected: {expected}", file=sys.stderr)
-            print(f"  Actual  : {actual}", file=sys.stderr)
-            sys.exit(1)
+    # Tentukan 10 property_type teratas untuk V8 treemap
+    top_props = {p for p, _ in raw_property_counter.most_common(10)}
 
+    # --- Agregasi listings ke kubus & panel ---
+    cube_acc: dict[tuple[str, str, str], dict] = {}
+    cube_price_bins: dict[tuple[str, str, str], Counter] = defaultdict(Counter)
+    host_seg_acc: dict[tuple[str, str], dict] = {}
+    hist_price_acc: Counter[tuple[str, str, int]] = Counter()
+    hist_avail_acc: Counter[tuple[str, str, int]] = Counter()
+    lic_acc: Counter[tuple[str, str, str]] = Counter()
+    prop_acc: dict[tuple[str, str, str], dict] = {}
+    po_grid_acc: Counter[tuple[str, int, int]] = Counter()
+    rating_acc: dict[tuple[str, str, str], dict] = {}
+
+    for rec in parsed_listings:
+        rt = rec["room_type"]
+        hs = rec["host_segment"]
+        nb = rec["neighbourhood"]
+        g3 = (rt, hs, nb)
+
+        cell = cube_acc.get(g3)
+        if cell is None:
+            cell = {
+                "room_type": rt,
+                "host_segment": hs,
+                "neighbourhood": nb,
+                "n_listing": 0,
+                "n_komersial": 0,
+                "n_tanpa_lisensi": 0,
+                "sum_availability": 0,
+                "n_price": 0,
+                "sum_price": 0.0,
+                "sum_occ": 0.0,
+                "sum_occ_rr_030": 0.0,
+                "sum_occ_rr_072": 0.0,
+                "n_occ": 0,
+                "sum_revenue": 0.0,
+                "n_revenue": 0,
+            }
+            cube_acc[g3] = cell
+
+        cell["n_listing"] += 1
+        cell["n_komersial"] += rec["is_commercial"]
+        cell["n_tanpa_lisensi"] += rec["no_license"]
+        if rec["availability"] is not None:
+            cell["sum_availability"] += rec["availability"]
+            ab = min(360, (rec["availability"] // avail_bin_w) * avail_bin_w)
+            hist_avail_acc[(rt, hs, ab)] += 1
+
+        cell["sum_occ"] += rec["occ"]
+        cell["sum_occ_rr_030"] += rec["occ_rr_low"]
+        cell["sum_occ_rr_072"] += rec["occ_rr_high"]
+        cell["n_occ"] += 1
+
+        if rec["price"] is not None:
+            cell["n_price"] += 1
+            cell["sum_price"] += rec["price"]
+            cell["sum_revenue"] += rec["est_rev"]
+            cell["n_revenue"] += 1
+
+            pb = int(math.floor(rec["price"] / price_bin_w)) * price_bin_w
+            cube_price_bins[g3][pb] += 1
+            hist_price_acc[(rt, hs, pb)] += 1
+
+            # Grid harga (bin 50) x okupansi (bin 10%) untuk V10
+            pb50 = int(math.floor(rec["price"] / 50)) * 50
+            ob10 = min(70, int(math.floor((rec["occ"] * 100.0) / 10)) * 10)
+            po_grid_acc[(rt, pb50, ob10)] += 1
+
+        # V4 host_segments
+        g2 = (hs, rt)
+        hcell = host_seg_acc.get(g2)
+        if hcell is None:
+            hcell = {"host_segment": hs, "room_type": rt, "n_listing": 0, "n_komersial": 0, "sum_revenue": 0.0, "n_revenue": 0}
+            host_seg_acc[g2] = hcell
+        hcell["n_listing"] += 1
+        hcell["n_komersial"] += rec["is_commercial"]
+        if rec["est_rev"] is not None:
+            hcell["sum_revenue"] += rec["est_rev"]
+            hcell["n_revenue"] += 1
+
+        # V7 license_summary
+        lic_acc[(rt, hs, rec["lic_cat"])] += 1
+
+        # V8 property_composition
+        pg = rec["property_type"] if rec["property_type"] in top_props else "Lainnya"
+        gp = (rt, hs, pg)
+        pcell = prop_acc.get(gp)
+        if pcell is None:
+            pcell = {"room_type": rt, "host_segment": hs, "property_group": pg, "n_listing": 0, "n_komersial": 0, "sum_revenue": 0.0}
+            prop_acc[gp] = pcell
+        pcell["n_listing"] += 1
+        pcell["n_komersial"] += rec["is_commercial"]
+        if rec["est_rev"] is not None:
+            pcell["sum_revenue"] += rec["est_rev"]
+
+        # V11 review_scores
+        if rec["rating"] is not None:
+            rcell = rating_acc.get(g3)
+            if rcell is None:
+                rcell = {"room_type": rt, "host_segment": hs, "neighbourhood": nb, "n_rated": 0, "sum_rating": 0.0}
+                rating_acc[g3] = rcell
+            rcell["n_rated"] += 1
+            rcell["sum_rating"] += rec["rating"]
+
+    # --- 2. Baca reviews_summary.csv secara streaming (bebas kolom sensitif) ---
+    reviews_path = input_dir / "reviews_summary.csv"
+    max_scraped = max(scraped_dates) if scraped_dates else "2026-09-18"
+    monthly_rev_count: Counter[tuple[str, str, str]] = Counter()
+    monthly_rev_listings: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    rev_min_date = None
+    rev_max_date = None
+
+    with reviews_path.open("r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        r_hdr = next(reader)
+        i_lid = r_hdr.index("listing_id")
+        i_dt = r_hdr.index("date")
+        for row in reader:
+            counts["reviews_raw"] += 1
+            dt = row[i_dt].strip()
+            if not DATE_RE.match(dt) or dt > max_scraped:
+                counts["reviews_invalid_or_future"] += 1
+                continue
+            lid = row[i_lid].strip()
+            meta_l = listing_meta_map.get(lid)
+            if meta_l is None:
+                counts["reviews_orphan"] += 1
+                continue
+            counts["reviews_used"] += 1
+            if rev_min_date is None or dt < rev_min_date:
+                rev_min_date = dt
+            if rev_max_date is None or dt > rev_max_date:
+                rev_max_date = dt
+            ym = dt[:7]
+            k = (ym, meta_l[0], meta_l[1])
+            monthly_rev_count[k] += 1
+            monthly_rev_listings[k].add(lid)
+
+    print(f"[build_data] reviews_summary.csv: {counts['reviews_raw']:,} dibaca -> {counts['reviews_used']:,} valid "
+          f"(dibuang invalid/masa depan: {counts['reviews_invalid_or_future']:,})")
+
+    # --- 3. Baca calendar.csv secara streaming (8+ juta baris, tanpa kolom price) ---
+    cal_path = input_dir / "calendar.csv"
+    cal_daily: dict[str, list] = {}  # date -> [n_total, n_avail, sum_min_nights]
+    with cal_path.open("r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        c_hdr = next(reader)
+        i_dt = c_hdr.index("date")
+        i_av = c_hdr.index("available")
+        i_mn = c_hdr.index("minimum_nights")
+        for row in reader:
+            counts["calendar_rows"] += 1
+            dt = row[i_dt]
+            acc = cal_daily.get(dt)
+            if acc is None:
+                acc = [0, 0, 0]
+                cal_daily[dt] = acc
+            acc[0] += 1
+            if row[i_av] == "t":
+                acc[1] += 1
+            mn_s = row[i_mn]
+            if mn_s:
+                acc[2] += int(mn_s)
+
+    print(f"[build_data] calendar.csv: {counts['calendar_rows']:,} baris diagregasi -> {len(cal_daily)} hari ke depan")
+
+    # --- 4. Susun larik keluaran yang bersih & terurut ---
     cube_rows = []
-    for grain in sorted(cube_acc.keys()):
-        row = cube_acc[grain]
-        row["rev_lost"] = round(row["rev_lost"], 2)
-        row["rev_realized"] = round(row["rev_realized"], 2)
-        row["adr_sum_co"] = round(row["adr_sum_co"], 2)
-        cube_rows.append(row)
+    for g3 in sorted(cube_acc.keys()):
+        c = cube_acc[g3]
+        c["sum_price"] = round(c["sum_price"], 2)
+        c["sum_occ"] = round(c["sum_occ"], 6)
+        c["sum_occ_rr_030"] = round(c["sum_occ_rr_030"], 6)
+        c["sum_occ_rr_072"] = round(c["sum_occ_rr_072"], 6)
+        c["sum_revenue"] = round(c["sum_revenue"], 2)
+        c["price_bins"] = [[b, cnt] for b, cnt in sorted(cube_price_bins[g3].items())]
+        cube_rows.append(c)
 
-    bins_rows = [
+    monthly_rows = [
         {
-            "hotel": h,
-            "year": y,
-            "segment": seg,
-            "canceled": c,
-            "bin_start": b,
-            "count": cnt,
+            "ym": ym,
+            "year": int(ym[:4]),
+            "month": int(ym[5:7]),
+            "room_type": rt,
+            "host_segment": hs,
+            "reviews": cnt,
+            "active_listings": len(monthly_rev_listings[(ym, rt, hs)]),
         }
-        for (h, y, seg, c, b), cnt in sorted(bins_acc.items())
-        if cnt > 0
+        for (ym, rt, hs), cnt in sorted(monthly_rev_count.items())
     ]
 
-    sampled = stats["rows_used"] < args.population_size
-    scale = (args.population_size / stats["rows_used"]) if sampled else 1
+    host_seg_order = {"1": 0, "2-3": 1, "4-9": 2, "10+": 3}
+    host_seg_rows = []
+    for k in sorted(host_seg_acc.keys(), key=lambda x: (host_seg_order.get(x[0], 9), x[1])):
+        r = host_seg_acc[k]
+        r["sum_revenue"] = round(r["sum_revenue"], 2)
+        host_seg_rows.append(r)
+
+    hist_price_rows = [
+        {"room_type": rt, "host_segment": hs, "bin_start": b, "count": cnt}
+        for (rt, hs, b), cnt in sorted(hist_price_acc.items())
+    ]
+
+    hist_avail_rows = [
+        {"room_type": rt, "host_segment": hs, "bin_start": b, "count": cnt}
+        for (rt, hs, b), cnt in sorted(hist_avail_acc.items())
+    ]
+
+    lic_rows = [
+        {"room_type": rt, "host_segment": hs, "license_category": cat, "count": cnt}
+        for (rt, hs, cat), cnt in sorted(lic_acc.items())
+    ]
+
+    prop_rows = []
+    for k in sorted(prop_acc.keys()):
+        r = prop_acc[k]
+        r["sum_revenue"] = round(r["sum_revenue"], 2)
+        prop_rows.append(r)
+
+    cal_rows = [
+        {
+            "date": dt,
+            "n_total": acc[0],
+            "n_available": acc[1],
+            "pct_available": round(acc[1] / acc[0] * 100.0, 2) if acc[0] else 0.0,
+            "avg_min_nights": round(acc[2] / acc[0], 2) if acc[0] else 0.0,
+        }
+        for dt, acc in sorted(cal_daily.items())
+    ]
+
+    po_grid_rows = [
+        {"room_type": rt, "price_bin": pb, "occ_bin": ob, "count": cnt}
+        for (rt, pb, ob), cnt in sorted(po_grid_acc.items())
+    ]
+
+    rating_rows = []
+    for k in sorted(rating_acc.keys()):
+        r = rating_acc[k]
+        r["sum_rating"] = round(r["sum_rating"], 3)
+        rating_rows.append(r)
+
+    # --- 5. Tulis seluruh berkas ke public/data/ (hapus berkas lama/tak terpakai) ---
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for obsolete in ("cube.json", "leadtime_bins.json", "neighbourhoods.geojson"):
+        obs_p = out_dir / obsolete
+        if obs_p.is_file():
+            obs_p.unlink()
+
+    unique_nbs = len({r["neighbourhood"] for r in cube_rows})
     generated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    stats["generated_at"] = generated_at
-
-    period_from = min(yms) if yms else "2015-07"
-    period_to = max(yms) if yms else "2017-08"
-
+    cal_dates = sorted(cal_daily.keys())
     meta = {
         "generated_at": generated_at,
-        "is_mock": False,
-        "sampled": sampled,
-        "scale": scale,
-        "source_rows": args.population_size,
-        "rows_used": stats["rows_used"],
-        "period": {"from": period_from, "to": period_to},
-        "targets": {
-            "cancellation_rate": None,
-            "pendapatan_hilang": None,
-            "realized_revenue": None,
-            "lead_time_avg": None,
-            "adr": None,
-            "lead_long_share": None,
+        "mock": False,
+        "dataset_name": cfg["dataset_name"],
+        "snapshot_dates": {"from": min(scraped_dates), "to": max(scraped_dates)},
+        "reviews_period": {"from": rev_min_date, "to": rev_max_date},
+        "calendar_period": {"from": cal_dates[0], "to": cal_dates[-1]} if cal_dates else None,
+        "currency_label": cfg["currency_label"],
+        "attribution": cfg["attribution"],
+        "parameters": {
+            "HOST_MULTI_THRESHOLD": host_thresh,
+            "REVIEW_RATE": review_rate,
+            "REVIEW_RATE_SENSITIVITY": [rr_low, rr_high],
+            "DEFAULT_STAY": default_stay,
+            "OCC_CAP": occ_cap,
+            "PRICE_CAP": price_cap,
+            "PRICE_BIN_WIDTH": price_bin_w,
+            "AVAIL_BIN_WIDTH": avail_bin_w,
+            "PRIVACY_MIN_CELL_N": int(cfg["PRIVACY_MIN_CELL_N"]),
         },
+        "source_rows": {
+            "listings": counts["listings_used"],
+            "reviews_summary": counts["reviews_used"],
+            "calendar": counts["calendar_rows"],
+            "neighbourhoods": unique_nbs,
+        },
+        "targets": {
+            "k1_commercial_share": None,
+            "k2_est_occupancy": None,
+            "k3_est_revenue_total": None,
+            "k4_median_price": None,
+            "k5_avg_availability": None,
+            "k6_no_license_share": None,
+        },
+        "cleaning_summary": [
+            f"listings.csv: {counts['listings_used']:,} baris diproses, {counts['dup_listing_ids']:,} duplikat ID dibuang.",
+            f"price: {counts['price_valid']:,} valid (0 < price <= {price_cap}); {counts['price_missing']:,} kosong dan {counts['price_above_cap']:,} > PRICE_CAP dikeluarkan dari K3/K4/V5.",
+            f"minimum_nights: {counts['min_nights_missing']:,} baris kosong diisi DEFAULT_STAY ({default_stay}) untuk K2.",
+            f"reviews_summary.csv: {counts['reviews_used']:,} ulasan valid ({rev_min_date} s.d. {rev_max_date}); {counts['reviews_invalid_or_future']:,} invalid/masa depan dibuang.",
+            f"calendar.csv: {counts['calendar_rows']:,} baris diagregasi (tanpa kolom harga pada sumber).",
+            "Privasi: seluruh kolom nama, ID host/reviewer, teks ulasan, URL, koordinat listing individual, dan nomor lisensi asli tidak diekspor.",
+        ],
         "notes": [
-            f"Data asli dari {input_path.name}: {stats['rows_used']:,} baris dibaca, 0 baris dibuang.",
-            f"Aturan ADR: {stats['adr_neg']} baris adr < 0, {stats['adr_gt_1000']} baris adr > 1000, dan {stats['adr_zero']:,} baris adr = 0 diberi nilai booking 0 dan dikeluarkan dari rata-rata ADR.",
-            f"Booking nol malam: {stats['zero_nights']:,} baris (tetap dihitung, nilai 0). Baris duplikat penuh: {stats['duplicate_rows']:,} baris (tidak dihapus).",
-            f"Kolom tidak dipakai: company ({stats['company_missing']:,} kosong), agent ({stats['agent_missing']:,} kosong), country ({stats['country_missing']:,} kosong), children ({stats['children_missing']:,} kosong).",
+            "Okupansi (K2) dan pendapatan tahunan (K3) adalah estimasi model asumsi Inside Airbnb, bukan transaksi teramati.",
+            "Tren ulasan (V1) hanya mencakup listing yang masih aktif pada snapshot Sep 2026 (bias penyintas).",
+            "Kalender ke depan tidak membedakan malam terpesan dan malam diblokir host.",
+            "Mata uang harga menggunakan CAD sesuai lokasi Toronto dan dokumentasi Inside Airbnb (simbol '$' pada berkas CSV).",
         ],
     }
 
-    out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (out_dir / "cube.json").write_text(json.dumps(cube_rows, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    (out_dir / "leadtime_bins.json").write_text(json.dumps(bins_rows, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    outputs = {
+        "meta.json": json.dumps(meta, indent=2, ensure_ascii=False) + "\n",
+        "cube_listings.json": json.dumps(cube_rows, separators=(",", ":"), ensure_ascii=False),
+        "monthly_reviews.json": json.dumps(monthly_rows, separators=(",", ":"), ensure_ascii=False),
+        "host_segments.json": json.dumps(host_seg_rows, separators=(",", ":"), ensure_ascii=False),
+        "hist_price.json": json.dumps(hist_price_rows, separators=(",", ":"), ensure_ascii=False),
+        "hist_availability.json": json.dumps(hist_avail_rows, separators=(",", ":"), ensure_ascii=False),
+        "license_summary.json": json.dumps(lic_rows, separators=(",", ":"), ensure_ascii=False),
+        "property_composition.json": json.dumps(prop_rows, separators=(",", ":"), ensure_ascii=False),
+        "calendar_forward.json": json.dumps(cal_rows, separators=(",", ":"), ensure_ascii=False),
+        "price_occupancy_grid.json": json.dumps(po_grid_rows, separators=(",", ":"), ensure_ascii=False),
+        "review_scores.json": json.dumps(rating_rows, separators=(",", ":"), ensure_ascii=False),
+    }
 
-    write_cleaning_log(Path(args.cleaning_log), stats, input_path)
+    total_bytes = 0
+    print(f"\n[build_data] Menulis {len(outputs)} berkas ke {out_dir}:")
+    for fname, payload in outputs.items():
+        fpath = out_dir / fname
+        fpath.write_text(payload, encoding="utf-8")
+        sz = fpath.stat().st_size
+        total_bytes += sz
+        print(f"  - {fname:<26} : {sz / 1024:7.1f} KB")
 
-    total_bytes = sum((out_dir / name).stat().st_size for name in ("meta.json", "cube.json", "leadtime_bins.json"))
-    print(f"[build_data] Selesai -> {out_dir}")
-    print(f"  Total bookings    : {stats['total_bookings']:,}")
-    print(f"  Check-Out         : {stats['total_check_out']:,}")
-    print(f"  Canceled (total)  : {stats['total_canceled']:,} ({stats['total_canceled_only']:,} Canceled + {stats['total_no_show']:,} No-Show)")
-    print(f"  Cancellation Rate : {stats['cancellation_rate_pct']:.2f}%")
-    print(f"  Baris cube.json   : {len(cube_rows):,} | leadtime_bins.json: {len(bins_rows):,}")
-    print(f"  Ukuran total JSON : {total_bytes / 1024:.1f} KB")
-    print(f"  Cleaning log      : {args.cleaning_log}")
+    write_cleaning_log(Path(args.cleaning_log), cfg, counts, input_dir, generated_at)
+    print(f"  TOTAL UKURAN public/data/  : {total_bytes / 1024:.1f} KB ({total_bytes / (1024 * 1024):.2f} MB)")
+    print(f"  Cleaning log               : {args.cleaning_log}")
 
 
 if __name__ == "__main__":

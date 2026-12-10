@@ -1,0 +1,249 @@
+import * as d3 from 'd3';
+import { createPanel } from '../components/panel.js';
+import { anchorAt, hideTip, moveTip, showTip, tipHtml } from '../components/tooltip.js';
+import { isHidden } from '../data/aggregate.js';
+import { fmtInt, fmtPct } from '../utils/format.js';
+import { INK, ROOM_COLOR, ROOM_ORDER, ROOM_TEXT } from '../utils/palette.js';
+
+const BINS = d3.range(0, 390, 30); // 0, 30, 60, ..., 360
+
+function binLabel(b) {
+  return b >= 360 ? '360–365 hari' : `${b}–${b + 29} hari`;
+}
+
+/**
+ * V6: histogram availability_365 per tipe kamar (bin 30 hari) dengan penanda 90 dan 180 hari.
+ * Sumber: hist_availability.json (tidak berdimensi wilayah & tahun — dinyatakan eksplisit).
+ */
+export function createAvailabilityPanel(root, { meta, availability, actions }) {
+  const minN = meta.parameters.PRIVACY_MIN_CELL_N;
+  const panel = createPanel(root, {
+    id: 'v6',
+    title: 'Sebaran ketersediaan 365 hari ke depan',
+    unit: 'persen listing dalam tiap tipe kamar per bin 30 hari (dengan penanda 90 dan 180 hari)',
+    source: meta.attribution,
+  });
+  panel.setScope({
+    follows: ['roomType', 'hostSegment'],
+    ignores: ['neighbourhood', 'year'],
+  });
+
+  function render({ st }) {
+    const filtered = availability.filter(
+      (r) =>
+        (st.roomType === 'ALL' || r.room_type === st.roomType) &&
+        (st.hostSegment === 'ALL' || r.host_segment === st.hostSegment),
+    );
+
+    const byRoom = new Map();
+    for (const r of filtered) {
+      let m = byRoom.get(r.room_type);
+      if (!m) {
+        m = { total: 0, bins: new Map() };
+        byRoom.set(r.room_type, m);
+      }
+      m.total += r.count;
+      m.bins.set(r.bin_start, (m.bins.get(r.bin_start) || 0) + r.count);
+    }
+
+    const activeRooms = ROOM_ORDER.filter((rt) => byRoom.has(rt) && byRoom.get(rt).total > 0).map((rt) => {
+      const m = byRoom.get(rt);
+      let ge90 = 0;
+      let ge180 = 0;
+      for (const [b, cnt] of m.bins.entries()) {
+        if (b >= 90) ge90 += cnt;
+        if (b >= 180) ge180 += cnt;
+      }
+      return {
+        rt,
+        total: m.total,
+        hidden: isHidden(m.total, minN),
+        bins: m.bins,
+        share90: ge90 / m.total,
+        share180: ge180 / m.total,
+      };
+    });
+
+    if (!activeRooms.length) {
+      panel.message('Tidak ada data ketersediaan pada kombinasi filter ini.', actions.reset);
+      panel.setTable({ caption: 'Ketersediaan 365 hari', columns: [], rows: [] });
+      return;
+    }
+
+    const body = panel.body;
+    body.innerHTML = '';
+    const width = Math.max(300, body.clientWidth || 540);
+    const margin = { top: 22, right: 16, bottom: 28, left: 10 };
+    const facetH = 92;
+    const gapY = 14;
+    const totalH = activeRooms.length * facetH + (activeRooms.length - 1) * gapY + 34;
+    const iw = width - margin.left - margin.right;
+
+    const x = d3.scaleBand().domain(BINS).range([0, iw]).paddingInner(0.12).paddingOuter(0.02);
+
+    const svg = d3
+      .select(body)
+      .append('svg')
+      .attr('viewBox', `0 0 ${width} ${totalH}`)
+      .attr('width', width)
+      .attr('height', totalH)
+      .attr('role', 'img')
+      .attr('aria-label', 'Histogram ketersediaan 365 hari per tipe kamar dengan penanda 90 dan 180 hari');
+
+    // Garis penanda vertikal 90 dan 180 hari lintas seluruh facet
+    const refMarks = [
+      { day: 90, label: '90 hari' },
+      { day: 180, label: '180 hari' },
+    ];
+    for (const ref of refMarks) {
+      const rx = margin.left + x(ref.day) - (x.step() * x.paddingInner()) / 2;
+      svg
+        .append('line')
+        .attr('x1', rx)
+        .attr('x2', rx)
+        .attr('y1', 14)
+        .attr('y2', totalH - 26)
+        .attr('stroke', INK)
+        .attr('stroke-width', 1.2)
+        .attr('stroke-dasharray', '3 3')
+        .attr('opacity', 0.65);
+      svg
+        .append('text')
+        .attr('class', 'lbl-3 lbl-strong')
+        .attr('x', rx + 4)
+        .attr('y', 11)
+        .text(ref.label);
+    }
+
+    activeRooms.forEach((item, idx) => {
+      const yOffset = 16 + idx * (facetH + gapY);
+      const fg = svg.append('g').attr('transform', `translate(${margin.left},${yOffset})`);
+      const col = ROOM_COLOR[item.rt];
+      const textCol = ROOM_TEXT[item.rt];
+
+      fg.append('text')
+        .attr('class', 'lbl lbl-strong')
+        .attr('x', 0)
+        .attr('y', 14)
+        .attr('fill', textCol)
+        .text(item.rt);
+
+      if (item.hidden) {
+        fg.append('text')
+          .attr('class', 'lbl-2')
+          .attr('x', 0)
+          .attr('y', 44)
+          .text(`n < ${minN}, disembunyikan`);
+        return;
+      }
+
+      fg.append('text')
+        .attr('class', 'lbl-2')
+        .attr('x', iw)
+        .attr('y', 14)
+        .attr('text-anchor', 'end')
+        .text(`≥ 90 hr: ${fmtPct(item.share90)} · ≥ 180 hr: ${fmtPct(item.share180)} · n ${fmtInt(item.total)}`);
+
+      const plotTop = 22;
+      const plotH = facetH - plotTop - 8;
+      const barData = BINS.map((b) => {
+        const cnt = item.bins.get(b) || 0;
+        return { b, cnt, pct: cnt / item.total };
+      });
+      const maxPct = d3.max(barData, (d) => d.pct) || 0.3;
+      const y = d3.scaleLinear().domain([0, maxPct]).range([plotTop + plotH, plotTop]);
+
+      fg.append('line')
+        .attr('x1', 0)
+        .attr('x2', iw)
+        .attr('y1', plotTop + plotH)
+        .attr('y2', plotTop + plotH)
+        .attr('stroke', '#c9c2b2');
+
+      fg.selectAll('rect.bar')
+        .data(barData)
+        .join('rect')
+        .attr('class', 'bar hit')
+        .attr('tabindex', 0)
+        .attr('role', 'graphics-symbol')
+        .attr('aria-label', (d) => `${item.rt}, ${binLabel(d.b)}: ${fmtInt(d.cnt)} listing (${fmtPct(d.pct)})`)
+        .attr('x', (d) => x(d.b))
+        .attr('y', (d) => y(d.pct))
+        .attr('width', x.bandwidth())
+        .attr('height', (d) => (d.cnt > 0 ? Math.max(1.5, plotTop + plotH - y(d.pct)) : 0))
+        .attr('rx', 1.5)
+        .attr('fill', col)
+        .attr('fill-opacity', 0.8)
+        .on('pointerenter', (evt, d) => {
+          d3.select(evt.currentTarget).attr('fill-opacity', 1);
+          showTip(
+            tipHtml(`${item.rt} · ${binLabel(d.b)}`, [
+              ['Jumlah listing', fmtInt(d.cnt)],
+              ['Porsi di tipe kamar', fmtPct(d.pct)],
+            ]),
+            evt,
+          );
+        })
+        .on('pointermove', moveTip)
+        .on('pointerleave', (evt) => {
+          d3.select(evt.currentTarget).attr('fill-opacity', 0.8);
+          hideTip();
+        })
+        .on('focus', (evt, d) => {
+          d3.select(evt.currentTarget).attr('fill-opacity', 1);
+          showTip(
+            tipHtml(`${item.rt} · ${binLabel(d.b)}`, [
+              ['Jumlah listing', fmtInt(d.cnt)],
+              ['Porsi di tipe kamar', fmtPct(d.pct)],
+            ]),
+            anchorAt(svg.node(), margin.left + x(d.b) + x.bandwidth() / 2, yOffset + y(d.pct)),
+          );
+        })
+        .on('blur', (evt) => {
+          d3.select(evt.currentTarget).attr('fill-opacity', 0.8);
+          hideTip();
+        });
+    });
+
+    svg
+      .append('g')
+      .attr('class', 'axis')
+      .attr('transform', `translate(${margin.left},${totalH - 22})`)
+      .call(
+        d3
+          .axisBottom(x)
+          .tickSizeOuter(0)
+          .tickFormat((b) => (b % 60 === 0 || b === 90 ? (b === 360 ? '360+' : String(b)) : '')),
+      );
+
+    panel.setNote(
+      'Kalender Airbnb tidak membedakan malam yang sudah dipesan tamu dan malam yang diblokir oleh host, serta host dapat tidak memperbarui kalendernya.',
+    );
+
+    const tableRows = [];
+    for (const item of activeRooms) {
+      if (item.hidden) continue;
+      for (const b of BINS) {
+        const cnt = item.bins.get(b) || 0;
+        tableRows.push({
+          rt: item.rt,
+          bin: binLabel(b),
+          cnt: fmtInt(cnt),
+          pct: fmtPct(cnt / item.total),
+        });
+      }
+    }
+    panel.setTable({
+      caption: 'Sebaran availability_365 per tipe kamar (bin 30 hari)',
+      columns: [
+        { key: 'rt', label: 'Tipe kamar' },
+        { key: 'bin', label: 'Rentang hari' },
+        { key: 'cnt', label: 'Listing', numeric: true },
+        { key: 'pct', label: 'Porsi', numeric: true },
+      ],
+      rows: tableRows,
+    });
+  }
+
+  return { render };
+}
