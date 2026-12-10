@@ -93,7 +93,7 @@ Seluruh parameter model tersimpan terpusat di [config.json](file:///c:/Users/ASU
 | **K6** | Proporsi Tanpa Nomor Lisensi | **Pendorong** | `listing dengan license kosong ÷ total listing × 100` | **46,36%** (10.222 dari 22.050 listing) |
 
 > **Kenapa target KPI masih tertulis "Target belum ditetapkan"?**
-> Sesuai `AGENTS.md` aturan 1 & 2, agen **tidak boleh mengarang target**. Penetapan target menunggu keputusan manusia atas **Opsi C3 (Opsi A vs B)** di `docs/PRD.md` bagian 5.
+> Tim telah memilih **Opsi B** di `docs/PRD.md` v2.1 bagian 5: mempertahankan K1–K6 saat ini dan mengajukan acuan antarwilayah (**M3**) / benchmark bersumber (**M5**) untuk KPI potret ke asdos. Sesuai `AGENTS.md` aturan 1 & 2, angka target di `meta.json` (`targets`) tetap dibiarkan `null` hingga konfirmasi asdos selesai dan angka target ditetapkan secara eksplisit oleh tim.
 
 ---
 
@@ -130,7 +130,7 @@ Dashboard menganut gaya **editorial sobar**: latar kertas hangat (`#faf8f3`), pa
 
 | Peran & Nama | File Utama yang Wajib Dipahami | Tugas yang Masih Perlu Diselesaikan Manusia |
 |---|---|---|
-| **Anggota 1 — Business Analyst & Ketua** *(Noviansyah)* | `docs/PRD.md`, `docs/PROJECT_CONTEXT.md`, `docs/template-evidence.md`, `docs/data-profile-vs-prd.md`, `docs/PROGRESS.md` | 1) Putuskan **Opsi C3 (A atau B)**; 2) Salin lisensi dari Data Card Kaggle ke Template A1; 3) Konfirmasi ke asdos soal A4 #5 (*"Sebagian"* karena PII dibuang di pipeline); 4) Perbarui `docs/PRD.md` bagian 4 & 7 (nama `"Hotel room"`, V2 diagram pencar, `CAD`, V9 tanpa harga kalender); 5) Isi Template A–E bersama tim. |
+| **Anggota 1 — Business Analyst & Ketua** *(Noviansyah)* | `docs/PRD.md`, `docs/PROJECT_CONTEXT.md`, `docs/template-evidence.md`, `docs/data-profile-vs-prd.md`, `docs/PROGRESS.md` | 1) Konfirmasi ke asdos untuk **Opsi B C3** (metode M3 antarwilayah / M5 bagi KPI potret) & jawaban A4 #5 (*"Sebagian"*); 2) Salin lisensi dari Data Card Kaggle ke Template A1; 3) Isi Template A–E bersama tim berdasarkan `docs/template-evidence.md`. *(Catatan: revisi `docs/PRD.md` v2.1 & pemilihan Opsi B C3 sudah selesai disinkronkan.)* |
 | **Anggota 2 — Data Engineer** *(Laudya)* | `config.json`, `scripts/profile.py`, `scripts/build_data.py`, `scripts/validate.py`, `docs/cleaning-log.md`, `docs/data-dictionary.md`, `docs/DATA_CONTRACT.md` | 1) Tinjau & setujui `config.json` (`PRICE_CAP = 1630.54`, 51 `minimum_nights` kosong → 3) dan `docs/cleaning-log.md`; 2) Siap menjelaskan *OLAP Cube* aditif, aturan privasi *allowlist*, dan uji silang SQLite saat *code walkthrough*. |
 | **Anggota 3 — Dashboard Developer** *(Rifa)* | `src/main.js`, `src/state/store.js`, `src/data/*.js`, `src/panels/v0*.js`–`v8*.js` | 1) Uji seluruh panel & kombinasi filter di Chrome & Firefox; 2) Siap menjelaskan alur state filter global, perhitungan KPI di klien, dan integrasi D3 v7 saat *code walkthrough*. |
 | **Anggota 4 — UX Designer** *(Nazwa)* | `index.html`, `src/styles/main.css`, `src/utils/palette.js`, `src/components/*.js` | 1) Tinjau tampilan di desktop (1280px+) & tablet (768px), kontras, fokus keyboard (`Tab`/`Enter`/`Panah`/`Esc`), tombol **Lihat data**, dan skor Lighthouse; 2) Tinjau kejelasan teks catatan & anotasi netral. |
@@ -145,7 +145,7 @@ Karena seluruh JSON agregat (`public/data/`, 789,7 KB) ikut ter-commit di Git, a
 ```powershell
 # 1. Ambil branch terbaru dari GitHub
 git fetch origin
-git checkout <nama-branch-baru>
+git checkout feat/inside-airbnb-toronto
 
 # 2. Pasang dependensi (hanya d3 dan vite)
 npm install

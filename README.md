@@ -24,13 +24,13 @@ npm run dev
 Prasyarat: **Python 3.10+** (hanya pustaka standar Python — tanpa `pip install`) dan **Node.js 18+**.
 
 ```powershell
-# 1. Pasang dependensi frontend (Vite, D3 v7, d3-sankey)
+# 1. Pasang dependensi frontend (Vite dan D3 v7)
 npm install
 
 # 2. (Opsional) Profil seluruh berkas CSV mentah secara streaming
 python scripts/profile.py --input-dir DATA
 
-# 3. Bangun seluruh 12 berkas JSON agregat ke public/data/ + docs/cleaning-log.md
+# 3. Bangun seluruh 11 berkas JSON agregat ke public/data/ + docs/cleaning-log.md
 python scripts/build_data.py --input-dir DATA --config config.json --out public/data
 
 # 4. Validasi kontrak, invarian, audit privasi, & uji silang SQLite independen
