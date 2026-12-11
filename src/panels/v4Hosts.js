@@ -179,7 +179,7 @@ export function createHostPanel(root, { meta, actions }) {
 
     const priced = all.n_revenue;
     panel.setNote(
-      `Pita ukuran host berasal dari jumlah listing yang dikelola host yang sama; tidak ada nama atau ID host. Porsi pendapatan adalah <b>Estimasi</b> dan hanya mencakup ${fmtInt(priced)} listing berharga valid. Ini indikator pola, bukan penilaian hukum terhadap host mana pun.`,
+      `Pita ukuran host berasal dari jumlah listing yang dikelola host yang sama tanpa menampilkan nama atau ID host. Porsi pendapatan adalah <b>Estimasi</b> untuk ${fmtInt(priced)} listing berharga valid. Grafik ini merangkum pola konsentrasi unit per segmen host.`,
     );
 
     panel.setTable({

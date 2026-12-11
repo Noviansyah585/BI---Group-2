@@ -3,115 +3,140 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sewa Jangka Pendek Toronto: Dashboard BI Inside Airbnb (Sep 2026)</title>
-  <meta name="description" content="Dashboard BI interaktif atas data Inside Airbnb Toronto, snapshot September 2026: listing berpotensi komersial, sebaran wilayah, konsentrasi host, harga, ketersediaan, dan lisensi." />
+  <title>Dashboard BI Sewa Jangka Pendek Toronto | Inside Airbnb (Sep 2026)</title>
+  <meta name="description" content="Dashboard BI interaktif atas data Inside Airbnb Toronto, snapshot September 2026: listing berpotensi komersial, peta choropleth 140 wilayah, konsentrasi host, harga, ketersediaan, dan lisensi." />
   <link rel="stylesheet" href="/src/styles/main.css" />
 </head>
 <body>
   <a class="skip-link" href="#konten">Lewati ke konten utama</a>
   <div id="banners"></div>
 
-  <header class="masthead">
-    <div class="wrap masthead-inner">
-      <div class="masthead-copy">
-        <h1>Sewa jangka pendek di Toronto: siapa yang mengoperasikan, di mana, dan seberapa terisi</h1>
-        <p class="masthead-lede">
-          Analisis atas listing Airbnb Toronto sebagai skenario asumsi: unit analisis kebijakan perumahan kota
-          ingin tahu seberapa besar porsi listing yang berpotensi dioperasikan secara komersial. Seluruh angka
-          berasal dari potret data publik satu waktu, bukan transaksi, dan tidak menilai kepatuhan hukum host mana pun.
-        </p>
+  <div class="app-shell" id="app-shell">
+    <!-- Sidebar Gelap Ramping -->
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi dashboard">
+      <div class="sidebar-brand">
+        <h1 class="brand-title">Airbnb Toronto</h1>
+        <p class="brand-sub">Pengawasan STR · Asumsi</p>
       </div>
-      <dl class="masthead-facts" id="masthead-facts"></dl>
-    </div>
-  </header>
 
-  <div class="filterbar" role="region" aria-label="Filter global">
-    <div class="wrap filterbar-inner">
-      <div class="field">
-        <span class="field-label" id="lbl-room">Tipe kamar</span>
-        <div class="pills" id="pills-room" role="group" aria-labelledby="lbl-room"></div>
-      </div>
-      <div class="field">
-        <span class="field-label" id="lbl-host">Segmen host</span>
-        <div class="pills" id="pills-host" role="group" aria-labelledby="lbl-host"></div>
-      </div>
-      <div class="field">
-        <label class="field-label" for="sel-nb">Wilayah</label>
-        <select id="sel-nb" class="select"></select>
-      </div>
-      <div class="field">
-        <span class="field-label" id="lbl-year">Rentang tahun ulasan</span>
-        <div class="years" role="group" aria-labelledby="lbl-year">
-          <select id="sel-year-from" class="select select-year" aria-label="Dari tahun"></select>
-          <span aria-hidden="true">–</span>
-          <select id="sel-year-to" class="select select-year" aria-label="Sampai tahun"></select>
+      <nav class="sidebar-nav" role="tablist" aria-label="Fokus analisis dashboard">
+        <button type="button" class="nav-item" role="tab" data-tab="ringkasan" aria-selected="true" aria-controls="view-ringkasan" id="tab-ringkasan">
+          Ringkasan &amp; Wilayah
+        </button>
+        <button type="button" class="nav-item" role="tab" data-tab="komersial" aria-selected="false" aria-controls="view-komersial" id="tab-komersial">
+          Komersial &amp; Host
+        </button>
+        <button type="button" class="nav-item" role="tab" data-tab="ekonomi" aria-selected="false" aria-controls="view-ekonomi" id="tab-ekonomi">
+          Harga &amp; Ketersediaan
+        </button>
+        <button type="button" class="nav-item" role="tab" data-tab="lisensi" aria-selected="false" aria-controls="view-lisensi" id="tab-lisensi">
+          Lisensi &amp; Properti
+        </button>
+      </nav>
+
+      <div class="sidebar-meta" id="masthead-facts"></div>
+    </aside>
+
+    <!-- Kanvas Analitik Putih Menyatu -->
+    <div class="app-main">
+      <!-- Toolbar Filter Borderless 1 Baris -->
+      <header class="filterbar" role="region" aria-label="Filter global">
+        <div class="filterbar-inner">
+          <button type="button" class="btn-sidebar" id="btn-sidebar" aria-expanded="true" aria-controls="sidebar" aria-label="Sembunyikan navigasi" title="Sembunyikan / tampilkan navigasi">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.8" stroke="currentColor" stroke-width="1.35"/>
+              <path d="M5.75 2.5v11" stroke="currentColor" stroke-width="1.35"/>
+            </svg>
+          </button>
+          <span class="tb-sep tb-sep-sidebar" aria-hidden="true"></span>
+          <div class="field field-inline">
+            <label class="field-label" for="sel-room">Tipe</label>
+            <select id="sel-room" class="select"></select>
+          </div>
+          <span class="tb-sep" aria-hidden="true"></span>
+          <div class="field field-inline">
+            <label class="field-label" for="sel-host">Host</label>
+            <select id="sel-host" class="select"></select>
+          </div>
+          <span class="tb-sep" aria-hidden="true"></span>
+          <div class="field field-inline">
+            <label class="field-label" for="sel-nb">Wilayah</label>
+            <select id="sel-nb" class="select select-nb"></select>
+          </div>
+          <span class="tb-sep" aria-hidden="true"></span>
+          <div class="field field-inline">
+            <span class="field-label" id="lbl-year">Ulasan</span>
+            <div class="years" id="grp-year" role="group" aria-labelledby="lbl-year">
+              <select id="sel-year-from" class="select select-year" aria-label="Dari tahun"></select>
+              <span class="year-dash" aria-hidden="true">–</span>
+              <select id="sel-year-to" class="select select-year" aria-label="Sampai tahun"></select>
+            </div>
+          </div>
+          <div class="filterbar-end">
+            <p class="filter-count" id="filter-count" aria-live="polite"></p>
+            <button type="button" class="btn-ghost" id="btn-reset" disabled>Reset</button>
+          </div>
         </div>
-      </div>
-      <div class="filterbar-end">
-        <p class="filter-count" id="filter-count" aria-live="polite"></p>
-        <button type="button" class="btn" id="btn-reset" disabled>Reset filter</button>
-      </div>
+      </header>
+
+      <main id="konten" class="workspace">
+        <div id="app-error" class="app-error" role="alert" hidden></div>
+
+        <!-- Headline Insight Dinamis + Panel Lipat Target & Rekomendasi -->
+        <div class="insight-bar">
+          <p class="insight-headline" id="insight-headline" aria-live="polite"></p>
+          <button type="button" class="btn-link insight-toggle" id="btn-targets" aria-expanded="false" aria-controls="targets-drawer">Target &amp; rekomendasi</button>
+        </div>
+        <section class="targets-drawer" id="targets-drawer" aria-label="Ringkasan target pengawasan dan rekomendasi" hidden></section>
+
+        <!-- V0: Strip 6 KPI Tipografi Murni -->
+        <section class="kpi-section" aria-label="Enam indikator utama">
+          <div id="kpi" class="kpi"></div>
+        </section>
+
+        <!-- Tab 1: Ringkasan & Wilayah -->
+        <section id="view-ringkasan" class="tab-view" role="tabpanel" aria-labelledby="tab-ringkasan">
+          <div class="grid grid-divided">
+            <section id="panel-v2" class="c-7"></section>
+            <section id="panel-v3" class="c-5"></section>
+          </div>
+        </section>
+
+        <!-- Tab 2: Komersial & Host -->
+        <section id="view-komersial" class="tab-view" role="tabpanel" aria-labelledby="tab-komersial" hidden>
+          <div class="grid grid-divided">
+            <section id="panel-v4" class="c-5"></section>
+            <section id="panel-v1" class="c-7"></section>
+          </div>
+        </section>
+
+        <!-- Tab 3: Harga & Ketersediaan -->
+        <section id="view-ekonomi" class="tab-view" role="tabpanel" aria-labelledby="tab-ekonomi" hidden>
+          <div class="grid grid-divided">
+            <section id="panel-v5" class="c-6"></section>
+            <section id="panel-v6" class="c-6"></section>
+          </div>
+        </section>
+
+        <!-- Tab 4: Lisensi & Properti -->
+        <section id="view-lisensi" class="tab-view" role="tabpanel" aria-labelledby="tab-lisensi" hidden>
+          <div class="grid grid-divided">
+            <section id="panel-v7" class="c-5"></section>
+            <section id="panel-v8" class="c-7"></section>
+          </div>
+        </section>
+
+        <!-- Footer 1 Baris Tipis -->
+        <footer class="footer">
+          <details class="footer-details">
+            <summary>Metodologi, sumber &amp; catatan pembersihan data</summary>
+            <p class="footer-source-line" id="footer-source"></p>
+            <ul id="footer-notes"></ul>
+          </details>
+        </footer>
+      </main>
     </div>
   </div>
-
-  <main id="konten" class="wrap main">
-    <div id="app-error" class="app-error" role="alert" hidden></div>
-
-    <section class="block" aria-labelledby="h-kpi">
-      <h2 class="block-title" id="h-kpi">Enam indikator utama</h2>
-      <p class="block-lede">Tiga indikator hasil dan tiga indikator pendorong, dihitung ulang dari kubus agregat sesuai filter aktif.</p>
-      <div id="kpi" class="kpi"></div>
-    </section>
-
-    <section class="block" aria-labelledby="h-geo">
-      <h2 class="block-title" id="h-geo">Di wilayah mana listing terkonsentrasi?</h2>
-      <p class="block-lede">Diagram pencar dan peringkat memakai metrik yang sama agar wilayah bervolume tinggi dan bernilai tinggi langsung terlihat. Klik wilayah untuk menyaring seluruh halaman.</p>
-      <div class="grid">
-        <section id="panel-v2" class="c-7"></section>
-        <section id="panel-v3" class="c-5"></section>
-      </div>
-    </section>
-
-    <section class="block" aria-labelledby="h-host">
-      <h2 class="block-title" id="h-host">Siapa yang mengelola, dan bagaimana aktivitasnya dari waktu ke waktu?</h2>
-      <p class="block-lede">Konsentrasi per pita ukuran host, ditambah aktivitas ulasan sebagai proksi permintaan.</p>
-      <div class="grid">
-        <section id="panel-v4" class="c-5"></section>
-        <section id="panel-v1" class="c-7"></section>
-      </div>
-    </section>
-
-    <section class="block" aria-labelledby="h-price">
-      <h2 class="block-title" id="h-price">Seberapa mahal dan seberapa lama dibuka untuk sewa?</h2>
-      <p class="block-lede">Sebaran harga tayang dan komitmen ketersediaan 365 hari ke depan, per tipe kamar.</p>
-      <div class="grid">
-        <section id="panel-v5" class="c-6"></section>
-        <section id="panel-v6" class="c-6"></section>
-      </div>
-    </section>
-
-    <section class="block" aria-labelledby="h-comp">
-      <h2 class="block-title" id="h-comp">Bagaimana kelengkapan nomor lisensi dan komposisi listing?</h2>
-      <p class="block-lede">Status nomor lisensi tercantum atau tidak adalah indikator kelengkapan data, bukan penilaian hukum.</p>
-      <div class="grid">
-        <section id="panel-v7" class="c-5"></section>
-        <section id="panel-v8" class="c-7"></section>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="wrap footer-inner">
-      <div>
-        <h2>Sumber dan atribusi</h2>
-        <p id="footer-source"></p>
-      </div>
-      <div>
-        <h2>Catatan metodologi dan keterbatasan</h2>
-        <ul id="footer-notes"></ul>
-      </div>
-    </div>
-  </footer>
 
   <script type="module" src="/src/main.js"></script>
 </body>

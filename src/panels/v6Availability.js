@@ -142,7 +142,7 @@ export function createAvailabilityPanel(root, { meta, availability, actions }) {
         .attr('x', iw)
         .attr('y', 14)
         .attr('text-anchor', 'end')
-        .text(`≥ 90 hr: ${fmtPct(item.share90)} · ≥ 180 hr: ${fmtPct(item.share180)} · n ${fmtInt(item.total)}`);
+        .text(`90+ hr: ${fmtPct(item.share90)} · 180+ hr: ${fmtPct(item.share180)} · n ${fmtInt(item.total)}`);
 
       const plotTop = 22;
       const plotH = facetH - plotTop - 8;

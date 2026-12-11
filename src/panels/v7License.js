@@ -161,7 +161,7 @@ export function createLicensePanel(root, { meta, license, actions }) {
               ['Jumlah listing', fmtInt(s.cnt)],
               ['Total kelompok', fmtInt(d.total)],
             ],
-            'Status kelengkapan data; bukan penilaian kepatuhan hukum.',
+            'Status kelengkapan pencantuman nomor lisensi pada data listing.',
           );
 
         rect
@@ -215,7 +215,7 @@ export function createLicensePanel(root, { meta, license, actions }) {
       .text('K6');
 
     panel.setNote(
-      'Kolom kanan menampilkan porsi "Tidak tercantum" (K6). Listing tanpa nomor lisensi tercantum mencakup pula sewa jangka panjang (≥ 28 malam) atau kategori lain yang mungkin tidak mensyaratkan registrasi; indikator ini bukan penilaian hukum.',
+      'Kolom kanan menampilkan porsi "Tidak tercantum" (K6). Listing tanpa nomor lisensi mencakup pula sewa jangka panjang (28 malam ke atas) atau kategori lain yang mungkin dikecualikan dari registrasi STR.',
     );
 
     panel.setTable({

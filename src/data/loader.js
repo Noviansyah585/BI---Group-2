@@ -5,6 +5,7 @@ const FILES = {
   availability: 'hist_availability.json',
   license: 'license_summary.json',
   property: 'property_composition.json',
+  geo: 'neighbourhoods.geojson',
 };
 
 async function fetchJson(url) {

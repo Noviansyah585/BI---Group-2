@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-10T10:40:21.660176Z",
+  "generated_at": "2026-12-11T15:40:34.712849Z",
   "mock": false,
   "dataset_name": "Inside Airbnb: Toronto (Sep 2026)",
   "snapshot_dates": {
@@ -37,12 +37,39 @@
     "neighbourhoods": 140
   },
   "targets": {
-    "k1_commercial_share": null,
-    "k2_est_occupancy": null,
-    "k3_est_revenue_total": null,
-    "k4_median_price": null,
-    "k5_avg_availability": null,
-    "k6_no_license_share": null
+    "k1_commercial_share": {
+      "mode": "max",
+      "value": 0.1807,
+      "label": "P50 antarwilayah (M3)"
+    },
+    "k2_est_occupancy": {
+      "mode": "range",
+      "low": 0.1855,
+      "high": 0.2141,
+      "label": "P50–P75 antarwilayah (M3)"
+    },
+    "k3_est_revenue_mean": {
+      "mode": "range",
+      "low": 13180.15,
+      "high": 17679.91,
+      "label": "P50–P75 rata-rata wilayah (M3)"
+    },
+    "k4_median_price": {
+      "mode": "range",
+      "low": 121.25,
+      "high": 156.88,
+      "label": "P50–P75 antarwilayah (M3)"
+    },
+    "k5_avg_availability": {
+      "mode": "max",
+      "value": 183.25,
+      "label": "P25 antarwilayah (M3)"
+    },
+    "k6_no_license_share": {
+      "mode": "max",
+      "value": 0.385,
+      "label": "P25 antarwilayah (M3)"
+    }
   },
   "cleaning_summary": [
     "listings.csv: 22,050 baris diproses, 0 duplikat ID dibuang.",
@@ -53,7 +80,7 @@
     "Privasi: seluruh kolom nama, ID host/reviewer, teks ulasan, URL, koordinat listing individual, dan nomor lisensi asli tidak diekspor."
   ],
   "notes": [
-    "Okupansi (K2) dan pendapatan tahunan (K3) adalah estimasi model asumsi Inside Airbnb, bukan transaksi teramati.",
+    "Okupansi (K2) dan pendapatan tahunan (K3) dihitung menggunakan model asumsi Inside Airbnb berdasarkan aktivitas ulasan.",
     "Tren ulasan (V1) hanya mencakup listing yang masih aktif pada snapshot Sep 2026 (bias penyintas).",
     "Kalender ke depan tidak membedakan malam terpesan dan malam diblokir host.",
     "Mata uang harga menggunakan CAD sesuai lokasi Toronto dan dokumentasi Inside Airbnb (simbol '$' pada berkas CSV)."

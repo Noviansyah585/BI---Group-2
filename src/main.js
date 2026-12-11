@@ -1,10 +1,10 @@
 import { esc } from './components/tooltip.js';
-import { filterCube, groupTotals, kpiValues, totals } from './data/aggregate.js';
+import { filterCube, groupTotals, isHidden, kpiValues, totals } from './data/aggregate.js';
 import { loadAll } from './data/loader.js';
 import { makeMetrics, METRIC_ORDER } from './data/metrics.js';
 import { renderKpi } from './panels/v0Kpi.js';
 import { createReviewsPanel } from './panels/v1Reviews.js';
-import { createScatterPanel } from './panels/v2Scatter.js';
+import { createMapPanel } from './panels/v2Map.js';
 import { createRankPanel } from './panels/v3Rank.js';
 import { createHostPanel } from './panels/v4Hosts.js';
 import { createPricePanel } from './panels/v5Price.js';
@@ -22,23 +22,40 @@ import {
   toggleHostSegment,
   toggleNeighbourhood,
 } from './state/store.js';
-import { fmtDateLong, fmtInt, fmtPct } from './utils/format.js';
-import { HOST_LABEL, HOST_ORDER, ROOM_COLOR, ROOM_ORDER } from './utils/palette.js';
+import { fmtDec1, fmtInt, fmtPct } from './utils/format.js';
+import { HOST_LABEL, HOST_ORDER, ROOM_ORDER } from './utils/palette.js';
+
+const TAB_ORDER = ['ringkasan', 'komersial', 'ekonomi', 'lisensi'];
 
 const dom = {
+  shell: document.getElementById('app-shell'),
+  sidebar: document.getElementById('sidebar'),
+  btnSidebar: document.getElementById('btn-sidebar'),
+  workspace: document.getElementById('konten'),
   banners: document.getElementById('banners'),
   facts: document.getElementById('masthead-facts'),
   error: document.getElementById('app-error'),
-  pillsRoom: document.getElementById('pills-room'),
-  pillsHost: document.getElementById('pills-host'),
+  selRoom: document.getElementById('sel-room'),
+  selHost: document.getElementById('sel-host'),
   selNb: document.getElementById('sel-nb'),
   selYearFrom: document.getElementById('sel-year-from'),
   selYearTo: document.getElementById('sel-year-to'),
+  grpYear: document.getElementById('grp-year'),
   filterCount: document.getElementById('filter-count'),
   btnReset: document.getElementById('btn-reset'),
+  insight: document.getElementById('insight-headline'),
+  btnTargets: document.getElementById('btn-targets'),
+  targetsDrawer: document.getElementById('targets-drawer'),
   kpi: document.getElementById('kpi'),
   footerSource: document.getElementById('footer-source'),
   footerNotes: document.getElementById('footer-notes'),
+  navTabs: [...document.querySelectorAll('.nav-item[data-tab]')],
+  views: {
+    ringkasan: document.getElementById('view-ringkasan'),
+    komersial: document.getElementById('view-komersial'),
+    ekonomi: document.getElementById('view-ekonomi'),
+    lisensi: document.getElementById('view-lisensi'),
+  },
   panels: {
     v1: document.getElementById('panel-v1'),
     v2: document.getElementById('panel-v2'),
@@ -54,9 +71,9 @@ const dom = {
 let app = null;
 
 function showSkeletons() {
-  dom.kpi.innerHTML = Array.from({ length: 6 }, () => '<div class="skeleton" aria-hidden="true"></div>').join('');
+  dom.kpi.innerHTML = Array.from({ length: 6 }, () => '<div class="skeleton" style="min-height:78px" aria-hidden="true"></div>').join('');
   Object.values(dom.panels).forEach((el) => {
-    el.innerHTML = '<div class="skeleton" style="min-height:300px" aria-hidden="true"></div>';
+    el.innerHTML = '<div class="skeleton" style="min-height:320px" aria-hidden="true"></div>';
   });
 }
 
@@ -74,47 +91,118 @@ function showError(err) {
 }
 
 function renderChrome(meta) {
-  // Banner wajib bila mock === true
   dom.banners.innerHTML = meta.mock
     ? '<div class="banner" role="status"><div class="wrap">DATA CONTOH (MOCK): angka pada tampilan ini bukan data nyata Inside Airbnb Toronto.</div></div>'
     : '';
 
-  const snap = meta.snapshot_dates
-    ? `${fmtDateLong(meta.snapshot_dates.from)} – ${fmtDateLong(meta.snapshot_dates.to)}`
-    : '—';
   const revSpan = meta.reviews_period
     ? `${meta.reviews_period.from.slice(0, 4)}–${meta.reviews_period.to.slice(0, 4)}`
     : '—';
 
   dom.facts.innerHTML = `
-    <div><dt>Snapshot listing</dt><dd>${esc(snap)}</dd></div>
-    <div><dt>Total listing</dt><dd>${esc(fmtInt(meta.source_rows?.listings))}</dd></div>
-    <div><dt>Riwayat ulasan</dt><dd>${esc(revSpan)} (${esc(fmtInt(meta.source_rows?.reviews_summary))})</dd></div>
-    <div><dt>Mata uang</dt><dd>${esc(meta.currency_label)}</dd></div>
+    <p class="sidebar-meta-line"><b>Sep 2026</b> · ${esc(fmtInt(meta.source_rows?.listings))} listing · ${esc(meta.currency_label)}</p>
+    <p class="sidebar-meta-line">${esc(fmtInt(meta.source_rows?.reviews_summary))} ulasan (${esc(revSpan)}) · ${esc(fmtInt(meta.source_rows?.neighbourhoods))} wilayah</p>
   `;
 
-  dom.footerSource.textContent = `${meta.attribution}. Data publik Airbnb untuk kota Toronto, diolah melalui agregasi kubus tanpa kolom pribadi (nama, ID host/reviewer, teks ulasan, URL, koordinat individual, atau nomor lisensi lengkap). Lisensi Data Card Kaggle dicatat terpisah oleh tim pada dokumen tugas.`;
+  dom.footerSource.textContent = `${meta.attribution}. Data diagregasi pada level kubus tanpa mengekspor nama, ID host/reviewer, teks ulasan, URL, koordinat individu, maupun nomor lisensi asli.`;
 
   const allNotes = [...(meta.notes || []), ...(meta.cleaning_summary || [])];
   dom.footerNotes.innerHTML = allNotes.map((n) => `<li>${esc(n)}</li>`).join('');
 }
 
+function renderInsightHeadline(now, st, meta, nbAgg) {
+  const minN = meta.parameters.PRIVACY_MIN_CELL_N;
+  const targets = meta.targets || {};
+  const scopeLabel =
+    st.neighbourhood !== 'ALL'
+      ? st.neighbourhood
+      : st.roomType !== 'ALL' || st.hostSegment !== 'ALL'
+        ? 'filter aktif'
+        : 'seluruh Toronto';
+
+  if (now.n === 0) {
+    dom.insight.innerHTML = `Tidak ada listing pada <b>${esc(scopeLabel)}</b>. Ubah atau reset filter untuk melihat indikator.`;
+    dom.targetsDrawer.innerHTML = '';
+    return;
+  }
+  if (isHidden(now.n, minN)) {
+    dom.insight.innerHTML = `Agregat <b>${esc(scopeLabel)}</b> disembunyikan karena jumlah listing kurang dari ${minN} sesuai aturan privasi.`;
+    dom.targetsDrawer.innerHTML = '';
+    return;
+  }
+
+  const tK1 = targets.k1_commercial_share?.value;
+  const tK5 = targets.k5_avg_availability?.value;
+  const tK6 = targets.k6_no_license_share?.value;
+  const tK2 = targets.k2_est_occupancy;
+  const tK3 = targets.k3_est_revenue_mean;
+  const tK4 = targets.k4_median_price;
+
+  const misses = [];
+  if (tK1 != null && now.k1 > tK1) {
+    misses.push(`<b>K1 komersial ${esc(fmtPct(now.k1))}</b> (target maks. ${esc(fmtPct(tK1))})`);
+  }
+  if (tK5 != null && now.k5 > tK5) {
+    misses.push(`<b>K5 ketersediaan ${esc(fmtDec1(now.k5))} hr</b> (maks. ${esc(fmtDec1(tK5))} hr)`);
+  }
+  if (tK6 != null && now.k6 > tK6) {
+    misses.push(`<b>K6 tanpa lisensi ${esc(fmtPct(now.k6))}</b> (maks. ${esc(fmtPct(tK6))})`);
+  }
+
+  if (misses.length === 0) {
+    dom.insight.innerHTML = `Dari 6 KPI pada <b>${esc(scopeLabel)}</b>, seluruh 3 target pengawasan (K1, K5, K6) sudah berada di bawah batas acuan kota, sementara K2, K3, dan K4 dipantau terhadap rentang kewajaran.`;
+  } else {
+    const listStr =
+      misses.length === 1
+        ? misses[0]
+        : misses.length === 2
+          ? `${misses[0]} dan ${misses[1]}`
+          : `${misses[0]}, ${misses[1]}, dan ${misses[2]}`;
+    dom.insight.innerHTML = `<span class="insight-accent">Dari 6 KPI, ${misses.length} dari 3 target pengawasan belum tercapai</span> di ${esc(scopeLabel)}: ${listStr}. Sementara K2, K3, dan K4 menjadi indikator pantauan ekonomi.`;
+  }
+
+  // Hitung 3 wilayah prioritas teratas berdasarkan K1 (volume >= minN) untuk rekomendasi dinamis
+  const topKom = [...nbAgg.entries()]
+    .filter(([, t]) => t.n_listing >= minN)
+    .map(([name, t]) => ({ name, k1: t.n_komersial / t.n_listing, k6: t.n_tanpa_lisensi / t.n_listing, n: t.n_listing }))
+    .sort((a, b) => b.k1 - a.k1)
+    .slice(0, 3);
+  const topNames = topKom.map((d) => `${esc(d.name)} (${esc(fmtPct(d.k1))})`).join(', ');
+
+  dom.targetsDrawer.innerHTML = `
+    <div class="targets-grid">
+      <div>
+        <h3>3 Target Pengawasan (Batas Maksimum M3)</h3>
+        <dl class="targets-list">
+          <div><dt>T1 · K1 Komersial</dt><dd>Aktual <b>${esc(fmtPct(now.k1))}</b> vs target <b>maks. ${esc(fmtPct(tK1))}</b> (median 140 wilayah). Menekan konsentrasi rumah utuh yang dikelola operator multi-listing.</dd></div>
+          <div><dt>T2 · K6 Tanpa Lisensi</dt><dd>Aktual <b>${esc(fmtPct(now.k6))}</b> vs target <b>maks. ${esc(fmtPct(tK6))}</b> (kuartil terbaik P25). Meningkatkan kelengkapan pencantuman nomor registrasi STR.</dd></div>
+          <div><dt>T3 · K5 Ketersediaan</dt><dd>Aktual <b>${esc(fmtDec1(now.k5))} hr</b> vs target <b>maks. ${esc(fmtDec1(tK5))} hr/thn</b> (P25, mendekati ambang 180 hari) agar pasokan hunian tetap seimbang.</dd></div>
+        </dl>
+      </div>
+      <div>
+        <h3>3 Indikator Pantauan Ekonomi &amp; Rekomendasi</h3>
+        <dl class="targets-list">
+          <div><dt>K2, K3, K4 (Acuan P50 hingga P75)</dt><dd>Okupansi estimasi dipantau di <b>${esc(fmtPct(tK2?.low))} sampai ${esc(fmtPct(tK2?.high))}</b>, rata-rata pendapatan estimasi <b>${esc(fmtDec1((tK3?.low || 0) / 1000))} rb sampai ${esc(fmtDec1((tK3?.high || 0) / 1000))} rb CAD</b>, dan median harga <b>${esc(fmtDec1(tK4?.low))} sampai ${esc(fmtDec1(tK4?.high))} CAD/malam</b>.</dd></div>
+          <div><dt>Prioritas Tindak Lanjut</dt><dd>${
+            topNames
+              ? `Fokuskan kajian kebijakan komersialisasi dan sosialisasi registrasi pada wilayah dengan proporsi K1 tertinggi pada filter ini: <b>${topNames}</b>.`
+              : 'Gunakan filter wilayah untuk melihat prioritas pengawasan lokal.'
+          }</dd></div>
+        </dl>
+      </div>
+    </div>
+  `;
+}
+
 function buildFilterControls(data, nbNames, years) {
   const rooms = ROOM_ORDER.filter((rt) => data.cube.some((r) => r.room_type === rt));
-  dom.pillsRoom.innerHTML =
-    `<button type="button" class="pill" data-room="ALL" aria-pressed="true">Semua</button>` +
-    rooms
-      .map(
-        (rt) =>
-          `<button type="button" class="pill" data-room="${esc(rt)}" aria-pressed="false"><i class="pill-dot" style="background:${ROOM_COLOR[rt]}"></i>${esc(rt)}</button>`,
-      )
-      .join('');
+  dom.selRoom.innerHTML =
+    `<option value="ALL">Semua tipe</option>` +
+    rooms.map((rt) => `<option value="${esc(rt)}">${esc(rt)}</option>`).join('');
 
-  dom.pillsHost.innerHTML =
-    `<button type="button" class="pill" data-host="ALL" aria-pressed="true">Semua</button>` +
-    HOST_ORDER.map(
-      (hs) => `<button type="button" class="pill" data-host="${esc(hs)}" aria-pressed="false">${esc(HOST_LABEL[hs])}</button>`,
-    ).join('');
+  dom.selHost.innerHTML =
+    `<option value="ALL">Semua segmen</option>` +
+    HOST_ORDER.map((hs) => `<option value="${esc(hs)}">${esc(HOST_LABEL[hs])}</option>`).join('');
 
   dom.selNb.innerHTML =
     `<option value="ALL">Semua wilayah (${nbNames.length})</option>` +
@@ -124,12 +212,8 @@ function buildFilterControls(data, nbNames, years) {
   dom.selYearFrom.innerHTML = yearOpts;
   dom.selYearTo.innerHTML = yearOpts;
 
-  dom.pillsRoom.querySelectorAll('[data-room]').forEach((b) =>
-    b.addEventListener('click', () => setState({ roomType: b.dataset.room })),
-  );
-  dom.pillsHost.querySelectorAll('[data-host]').forEach((b) =>
-    b.addEventListener('click', () => setState({ hostSegment: b.dataset.host })),
-  );
+  dom.selRoom.addEventListener('change', (e) => setState({ roomType: e.target.value }));
+  dom.selHost.addEventListener('change', (e) => setState({ hostSegment: e.target.value }));
   dom.selNb.addEventListener('change', (e) => setState({ neighbourhood: e.target.value }));
   dom.selYearFrom.addEventListener('change', (e) => {
     const yf = Number(e.target.value);
@@ -142,22 +226,78 @@ function buildFilterControls(data, nbNames, years) {
     setState({ yearFrom: Math.min(yf, yt), yearTo: yt });
   });
   dom.btnReset.addEventListener('click', resetFilters);
+
+  dom.navTabs.forEach((btn) => {
+    btn.addEventListener('click', () => setState({ tab: btn.dataset.tab }));
+  });
+
+  if (dom.btnTargets && dom.targetsDrawer) {
+    dom.btnTargets.addEventListener('click', () => {
+      const open = dom.targetsDrawer.hidden;
+      dom.targetsDrawer.hidden = !open;
+      dom.btnTargets.setAttribute('aria-expanded', String(open));
+      dom.btnTargets.textContent = open ? 'Tutup target' : 'Target & rekomendasi';
+    });
+  }
+
+  if (dom.btnSidebar && dom.shell && dom.sidebar) {
+    const applySidebar = (collapsed) => {
+      dom.shell.classList.toggle('is-collapsed', collapsed);
+      dom.sidebar.setAttribute('aria-hidden', String(collapsed));
+      dom.btnSidebar.setAttribute('aria-expanded', String(!collapsed));
+      dom.btnSidebar.setAttribute('aria-label', collapsed ? 'Tampilkan navigasi' : 'Sembunyikan navigasi');
+      requestAnimationFrame(() => renderAll(getState()));
+    };
+    try {
+      if (window.localStorage.getItem('bi_sidebar_collapsed') === '1') {
+        dom.shell.classList.add('is-collapsed');
+        dom.sidebar.setAttribute('aria-hidden', 'true');
+        dom.btnSidebar.setAttribute('aria-expanded', 'false');
+        dom.btnSidebar.setAttribute('aria-label', 'Tampilkan navigasi');
+      }
+    } catch {
+      /* abaikan bila storage tidak tersedia */
+    }
+    dom.btnSidebar.addEventListener('click', () => {
+      const next = !dom.shell.classList.contains('is-collapsed');
+      applySidebar(next);
+      try {
+        window.localStorage.setItem('bi_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        /* abaikan */
+      }
+    });
+  }
+}
+
+function syncTabs(activeTab) {
+  dom.navTabs.forEach((btn) => {
+    const on = btn.dataset.tab === activeTab;
+    btn.setAttribute('aria-selected', String(on));
+  });
+  for (const [id, el] of Object.entries(dom.views)) {
+    if (el) el.hidden = id !== activeTab;
+  }
 }
 
 function syncFilters(st, nowN, allN, years) {
-  dom.pillsRoom.querySelectorAll('[data-room]').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.room === st.roomType));
-  });
-  dom.pillsHost.querySelectorAll('[data-host]').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.host === st.hostSegment));
-  });
+  dom.selRoom.value = st.roomType;
+  dom.selHost.value = st.hostSegment;
   dom.selNb.value = st.neighbourhood;
-  dom.selYearFrom.value = String(st.yearFrom ?? years[0]);
-  dom.selYearTo.value = String(st.yearTo ?? years[years.length - 1]);
+  const yf = st.yearFrom ?? years[0];
+  const yt = st.yearTo ?? years[years.length - 1];
+  dom.selYearFrom.value = String(yf);
+  dom.selYearTo.value = String(yt);
+
+  dom.selRoom.classList.toggle('is-active', st.roomType !== 'ALL');
+  dom.selHost.classList.toggle('is-active', st.hostSegment !== 'ALL');
+  dom.selNb.classList.toggle('is-active', st.neighbourhood !== 'ALL');
+  dom.grpYear.classList.toggle('is-active', yf !== years[0] || yt !== years[years.length - 1]);
+
   dom.btnReset.disabled = !hasActiveFilters(st);
 
   const share = allN ? fmtPct(nowN / allN) : '—';
-  dom.filterCount.innerHTML = `<b>${esc(fmtInt(nowN))}</b> dari ${esc(fmtInt(allN))} listing (${esc(share)})`;
+  dom.filterCount.innerHTML = `<b>${esc(fmtInt(nowN))}</b> / ${esc(fmtInt(allN))} <span>(${esc(share)})</span>`;
 }
 
 function renderAll(st) {
@@ -165,9 +305,13 @@ function renderAll(st) {
   const { data, allKpi, years, panels } = app;
   const binW = data.meta.parameters.PRICE_BIN_WIDTH;
 
+  syncTabs(st.tab);
+
   const cubeFiltered = filterCube(data.cube, st);
   const nowKpi = kpiValues(totals(cubeFiltered), binW);
+  const nbAgg = groupTotals(filterCube(data.cube, st, ['neighbourhood']), (r) => r.neighbourhood);
   syncFilters(st, nowKpi.n, allKpi.n, years);
+  renderInsightHeadline(nowKpi, st, data.meta, nbAgg);
 
   renderKpi(dom.kpi, {
     now: nowKpi,
@@ -176,20 +320,20 @@ function renderAll(st) {
     meta: data.meta,
   });
 
-  // Peta & peringkat selalu menampilkan semua wilayah yang sesuai tipe kamar + segmen host
-  const nbAgg = groupTotals(filterCube(data.cube, st, ['neighbourhood']), (r) => r.neighbourhood);
-  panels.v2.render({ st, nbAgg });
-  panels.v3.render({ st, nbAgg });
-
-  // V4 selalu menampilkan 4 pita host yang sesuai tipe kamar + wilayah
-  const hostRows = filterCube(data.cube, st, ['hostSegment']);
-  panels.v4.render({ st, rows: hostRows });
-
-  panels.v1.render({ st });
-  panels.v5.render({ st, rows: cubeFiltered });
-  panels.v6.render({ st });
-  panels.v7.render({ st });
-  panels.v8.render({ st });
+  if (st.tab === 'ringkasan') {
+    panels.v2.render({ st, nbAgg });
+    panels.v3.render({ st, nbAgg, allKpi });
+  } else if (st.tab === 'komersial') {
+    const hostRows = filterCube(data.cube, st, ['hostSegment']);
+    panels.v4.render({ st, rows: hostRows });
+    panels.v1.render({ st });
+  } else if (st.tab === 'ekonomi') {
+    panels.v5.render({ st, rows: cubeFiltered });
+    panels.v6.render({ st });
+  } else if (st.tab === 'lisensi') {
+    panels.v7.render({ st });
+    panels.v8.render({ st });
+  }
 }
 
 let eventsBound = false;
@@ -218,6 +362,7 @@ async function boot() {
         yearFrom: yf && yt && yf > yt ? yt : yf,
         yearTo: yf && yt && yt < yf ? yf : yt,
         metric: METRIC_ORDER.includes(s.metric) ? s.metric : 'k1',
+        tab: TAB_ORDER.includes(s.tab) ? s.tab : 'ringkasan',
       };
     });
 
@@ -234,7 +379,7 @@ async function boot() {
 
     const panels = {
       v1: createReviewsPanel(dom.panels.v1, { meta: data.meta, monthly: data.monthly, actions }),
-      v2: createScatterPanel(dom.panels.v2, { metrics, meta: data.meta, nbNames, actions }),
+      v2: createMapPanel(dom.panels.v2, { metrics, meta: data.meta, nbNames, geo: data.geo, actions }),
       v3: createRankPanel(dom.panels.v3, { metrics, meta: data.meta, nbNames, actions }),
       v4: createHostPanel(dom.panels.v4, { meta: data.meta, actions }),
       v5: createPricePanel(dom.panels.v5, { meta: data.meta, actions }),
@@ -249,13 +394,19 @@ async function boot() {
       eventsBound = true;
       subscribe(renderAll);
       let raf = null;
-      let lastW = window.innerWidth;
-      window.addEventListener('resize', () => {
-        if (window.innerWidth === lastW) return;
-        lastW = window.innerWidth;
+      let lastW = dom.workspace ? dom.workspace.clientWidth : window.innerWidth;
+      const scheduleRender = () => {
+        const curW = dom.workspace ? dom.workspace.clientWidth : window.innerWidth;
+        if (Math.abs(curW - lastW) <= 2) return;
+        lastW = curW;
         if (raf) cancelAnimationFrame(raf);
         raf = requestAnimationFrame(() => renderAll(getState()));
-      });
+      };
+      if (typeof ResizeObserver !== 'undefined' && dom.workspace) {
+        new ResizeObserver(scheduleRender).observe(dom.workspace);
+      } else {
+        window.addEventListener('resize', scheduleRender);
+      }
     }
 
     renderAll(getState());

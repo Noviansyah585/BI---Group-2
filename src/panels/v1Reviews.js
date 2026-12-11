@@ -29,7 +29,7 @@ export function createReviewsPanel(root, { meta, monthly, actions }) {
   const panel = createPanel(root, {
     id: 'v1',
     title: 'Aktivitas ulasan per bulan',
-    unit: 'jumlah ulasan baru per bulan (proksi permintaan, bukan pemesanan)',
+    unit: 'jumlah ulasan baru per bulan (proksi aktivitas permintaan tamu)',
     controlsHtml: controls,
     source: meta.attribution,
   });
@@ -76,7 +76,7 @@ export function createReviewsPanel(root, { meta, monthly, actions }) {
   const noteText = () =>
     `Hanya listing yang masih aktif pada Sep 2026 yang punya ulasan di sini (bias penyintas), sehingga tahun lama tampak lebih rendah dari kenyataan.${
       partial ? ` ${fmtYm(lastYm)} baru tercatat sampai tanggal ${lastDay}, jadi titik terakhir parsial.` : ''
-    } Ini aktivitas ulasan, bukan jumlah pemesanan.`;
+    } Angka ini mencatat aktivitas ulasan tamu dari waktu ke waktu.`;
 
   function frame(body, withLabelRoom) {
     body.innerHTML = '';
@@ -197,7 +197,7 @@ export function createReviewsPanel(root, { meta, monthly, actions }) {
       label: `Garis waktu ulasan per bulan, ${months.length} bulan. Gunakan tombol panah kiri dan kanan untuk menelusuri bulan.`,
     });
 
-    panel.setUnit(`ulasan baru per bulan, ${yf}–${yt} (proksi permintaan, bukan pemesanan)`);
+    panel.setUnit(`ulasan baru per bulan, ${yf}–${yt} (proksi aktivitas permintaan tamu)`);
     panel.setNote(noteText());
     panel.setTable({
       caption: 'Ulasan per bulan per tipe kamar',

@@ -125,7 +125,7 @@ export function createCompositionPanel(root, { meta, property, actions }) {
       .attr('stroke-width', 1);
 
     groups
-      .filter((d) => d.x1 - d.x0 >= 68)
+      .filter((d) => d.x1 - d.x0 >= 68 && d.y1 - d.y0 >= 22)
       .append('text')
       .attr('x', (d) => d.x0 + 6)
       .attr('y', (d) => d.y0 + 13)
@@ -167,7 +167,7 @@ export function createCompositionPanel(root, { meta, property, actions }) {
       .attr('class', 'hit')
       .attr('tabindex', 0)
       .attr('role', 'graphics-symbol')
-      .attr('aria-label', (d) => `${d.data.rt} — ${d.data.name}: ${fmtInt(d.data.n)} listing (${fmtPct(d.data.n / total)})`)
+      .attr('aria-label', (d) => `${d.data.rt}, ${d.data.name}: ${fmtInt(d.data.n)} listing (${fmtPct(d.data.n / total)})`)
       .attr('width', (d) => Math.max(0, d.x1 - d.x0))
       .attr('height', (d) => Math.max(0, d.y1 - d.y0))
       .attr('rx', 2)
@@ -211,13 +211,16 @@ export function createCompositionPanel(root, { meta, property, actions }) {
       const ink = inkOn(fill);
       const lg = d3.select(this).append('g').attr('clip-path', `url(#v8-clip-${i})`).attr('pointer-events', 'none');
 
+      const maxChars = Math.max(6, Math.floor((w - 14) / (w > 140 ? 6.8 : 6.2)));
+      const shortLbl = d.data.name.length > maxChars ? `${d.data.name.slice(0, maxChars - 1)}…` : d.data.name;
+
       lg.append('text')
         .attr('x', 7)
         .attr('y', 16)
         .attr('font-size', w > 140 ? '12px' : '11px')
         .attr('font-weight', '600')
         .attr('fill', ink)
-        .text(d.data.name);
+        .text(shortLbl);
 
       if (h >= 42 && w >= 80) {
         lg.append('text')

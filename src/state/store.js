@@ -9,6 +9,7 @@ const DEFAULTS = {
   yearFrom: null,
   yearTo: null,
   metric: 'k1',
+  tab: 'ringkasan',
 };
 
 const URL_KEYS = {
@@ -18,6 +19,7 @@ const URL_KEYS = {
   yearFrom: 'dari',
   yearTo: 'sampai',
   metric: 'metrik',
+  tab: 'tab',
 };
 
 const FILTER_KEYS = ['roomType', 'hostSegment', 'neighbourhood', 'yearFrom', 'yearTo'];
