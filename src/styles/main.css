@@ -730,7 +730,7 @@ svg text {
   top: 0;
   left: 0;
   z-index: 200;
-  max-width: 320px;
+  max-width: min(380px, calc(100vw - 16px));
   padding: 10px 12px;
   font-size: 0.78125rem;
   line-height: 1.45;
@@ -767,7 +767,8 @@ svg text {
 .tip-v {
   font-weight: 600;
   color: #fff;
-  white-space: nowrap;
+  text-align: right;
+  overflow-wrap: break-word;
 }
 .tip-dot {
   width: 8px;
@@ -848,6 +849,12 @@ svg text {
 }
 
 @media (max-width: 860px) {
+  html {
+    scroll-padding-top: 16px;
+  }
+  .filterbar {
+    position: static;
+  }
   .wrap {
     padding: 0 18px;
   }

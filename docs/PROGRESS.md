@@ -24,7 +24,7 @@ Perbarui setiap satu pekerjaan selesai. Tulis status apa adanya; jangan menandai
 | 3 Dashboard dengan data contoh | **Selesai (Terverifikasi kode & kontrak)** | Generator mock `scripts/make_mock_data.py` (`mock: true`) siap; banner `"DATA CONTOH (MOCK)"` otomatis tampil bila `meta.mock === true` |
 | 4 Pipeline nyata dan `validate.py` | **Selesai (Terverifikasi)** | `scripts/build_data.py` + `scripts/validate.py` lulus penuh: 11 berkas di `public/data/` = **789,7 KB (0,77 MB)** tanpa `neighbourhoods.geojson`, 0 pelanggaran privasi, uji silang SQL 6 kombinasi cocok |
 | 5 Sambung data nyata, Must (V0–V4) & Should (V5–V8) | **Selesai (Terverifikasi build & uji 12 filter)** | Seluruh panel Must (V0, V1, V2 diagram pencar wilayah, V3, V4) dan Should (V5, V6, V7, V8) selesai dibangun dengan Vite + vanilla JS + D3 v7 (`d3-sankey` & kode peta tak terpakai dihapus). Panel Could (V9–V11) belum dibangun sesuai arahan PRD/Prompt 1 |
-| 6 Pengujian dashboard di browser, aksesibilitas, performa | **Sebagian (perlu uji browser oleh manusia)** | Uji otomatis 12 kombinasi filter, privasi `n < 5`, kata/PII terlarang, & build lulus (0 gagal). Inspeksi langsung di Chrome/Firefox & Lighthouse belum dijalankan |
+| 6 Pengujian dashboard di browser, aksesibilitas, performa | **Sebagian (uji desktop & tablet selesai; Firefox & Lighthouse tersisa)** | Uji browser langsung (desktop 1280×800 & tablet 768×1024) lulus: 0 console/network error, seluruh V0–V8 + filter + reset + tooltip + `Lihat data` berfungsi, 0 horizontal overflow. Perbaikan CSS tooltip `.tip`/`.tip-v` & sticky `.filterbar` tablet (`src/styles/main.css`) lulus `npm run check`. Uji Firefox & Lighthouse belum dijalankan |
 | 7 Rilis GitHub Pages dan README | **Sebagian** | `README.md` & `docs/PANDUAN_TIM.md` diperbarui; branch `feat/inside-airbnb-toronto` sudah di-push (tanpa CSV); PR/merge ke `main` & deploy GitHub Pages menunggu tim |
 
 ## Log keputusan
@@ -34,6 +34,7 @@ Perbarui setiap satu pekerjaan selesai. Tulis status apa adanya; jangan menandai
 - 2026-12-10: desain ulang penuh dashboard visualisasi D3 v7 (V0–V8) bergaya editorial sobar selesai dibangun dan terhubung ke `public/data/`; `npm run check` dan uji konsistensi 12 kombinasi filter lulus tanpa galat.
 - 2026-12-10: atas persetujuan pengguna, panel V2 diganti dari peta koroplet menjadi diagram pencar wilayah (jumlah listing vs metrik aktif), mata uang ditetapkan `CAD`, dan kode/berkas tak terpakai (`v2Map.js`, `neighbourhoods.geojson` di `public/data/`, `d3-sankey`, serta ekspor/CSS mati) dihapus.
 - 2026-12-10: atas persetujuan pengguna, `docs/PRD.md` direvisi ke v2.1 (sinkron dengan data riil, V2 diagram pencar, `PRICE_CAP = 1630.54`, `Hotel room`, V9 tanpa harga kalender) dan **Opsi B** ditetapkan untuk Target C3 (pertahankan K1–K6 dengan acuan antarwilayah M3 / M5 sambil menunggu konfirmasi asdos).
+- 2026-12-11: perbaikan UI hasil QA browser di `src/styles/main.css` (Anggota 3): mencegah teks rumus tooltip `.tip-v` meluber keluar kotak `.tip` pada popover info model K2/K3, serta menonaktifkan `position: sticky` pada `.filterbar` di layar `<= 860px` agar bar filter tidak menutupi layar tablet saat scroll.
 
 ## Usulan perubahan / tindak lanjut manusia
 
