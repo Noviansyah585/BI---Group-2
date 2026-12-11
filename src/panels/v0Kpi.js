@@ -41,7 +41,7 @@ export function renderKpi(el, { now, all, filtered, meta }) {
 
   const targetLine = (key, fmt) => {
     const v = targets[TARGET_KEY[key]];
-    return v == null ? 'Target C3 (Opsi B: M3 antarwilayah) — menunggu konfirmasi asdos' : `Target: ${fmt(v)}`;
+    return v == null ? null : `Target: ${fmt(v)}`;
   };
 
   const pointDelta = (a, b) => (a == null || b == null ? null : (a - b) * 100);
@@ -160,7 +160,7 @@ export function renderKpi(el, { now, all, filtered, meta }) {
           ${valueHtml}
           ${lines}
           ${base}
-          <p class="kpi-target">${esc(it.target)}</p>
+          ${it.target ? `<p class="kpi-target">${esc(it.target)}</p>` : ''}
         </article>`;
     })
     .join('');

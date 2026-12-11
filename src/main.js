@@ -1,4 +1,4 @@
-import { esc } from './components/tooltip.js';
+import { esc, hideTip } from './components/tooltip.js';
 import { filterCube, groupTotals, kpiValues, totals } from './data/aggregate.js';
 import { loadAll } from './data/loader.js';
 import { makeMetrics, METRIC_ORDER } from './data/metrics.js';
@@ -25,6 +25,8 @@ import {
 import { fmtDateLong, fmtInt, fmtPct } from './utils/format.js';
 import { HOST_LABEL, HOST_ORDER, ROOM_COLOR, ROOM_ORDER } from './utils/palette.js';
 
+const TAB_ORDER = ['t1', 't2', 't3'];
+
 const dom = {
   banners: document.getElementById('banners'),
   facts: document.getElementById('masthead-facts'),
@@ -37,6 +39,12 @@ const dom = {
   filterCount: document.getElementById('filter-count'),
   btnReset: document.getElementById('btn-reset'),
   kpi: document.getElementById('kpi'),
+  tabButtons: [...document.querySelectorAll('[data-tab]')],
+  tabPanels: {
+    t1: document.getElementById('tabpanel-t1'),
+    t2: document.getElementById('tabpanel-t2'),
+    t3: document.getElementById('tabpanel-t3'),
+  },
   footerSource: document.getElementById('footer-source'),
   footerNotes: document.getElementById('footer-notes'),
   panels: {
@@ -134,14 +142,43 @@ function buildFilterControls(data, nbNames, years) {
   dom.selYearFrom.addEventListener('change', (e) => {
     const yf = Number(e.target.value);
     const yt = getState().yearTo ?? years[years.length - 1];
-    setState({ yearFrom: yf, yearTo: Math.max(yf, yt) });
+    setState({ tab: 't3', yearFrom: yf, yearTo: Math.max(yf, yt) });
   });
   dom.selYearTo.addEventListener('change', (e) => {
     const yt = Number(e.target.value);
     const yf = getState().yearFrom ?? years[0];
-    setState({ yearFrom: Math.min(yf, yt), yearTo: yt });
+    setState({ tab: 't3', yearFrom: Math.min(yf, yt), yearTo: yt });
   });
   dom.btnReset.addEventListener('click', resetFilters);
+
+  dom.tabButtons.forEach((btn, idx) => {
+    btn.addEventListener('click', () => setState({ tab: btn.dataset.tab }));
+    btn.addEventListener('keydown', (e) => {
+      let nextIdx = null;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % dom.tabButtons.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + dom.tabButtons.length) % dom.tabButtons.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = dom.tabButtons.length - 1;
+      if (nextIdx != null) {
+        e.preventDefault();
+        const target = dom.tabButtons[nextIdx];
+        target.focus();
+        setState({ tab: target.dataset.tab });
+      }
+    });
+  });
+}
+
+function syncTabs(activeTab) {
+  hideTip();
+  dom.tabButtons.forEach((btn) => {
+    const active = btn.dataset.tab === activeTab;
+    btn.setAttribute('aria-selected', String(active));
+    btn.setAttribute('tabindex', active ? '0' : '-1');
+  });
+  for (const id of TAB_ORDER) {
+    if (dom.tabPanels[id]) dom.tabPanels[id].hidden = id !== activeTab;
+  }
 }
 
 function syncFilters(st, nowN, allN, years) {
@@ -168,6 +205,7 @@ function renderAll(st) {
   const cubeFiltered = filterCube(data.cube, st);
   const nowKpi = kpiValues(totals(cubeFiltered), binW);
   syncFilters(st, nowKpi.n, allKpi.n, years);
+  syncTabs(st.tab);
 
   renderKpi(dom.kpi, {
     now: nowKpi,
@@ -176,20 +214,21 @@ function renderAll(st) {
     meta: data.meta,
   });
 
-  // Diagram pencar & peringkat selalu menampilkan semua wilayah yang sesuai tipe kamar + segmen host
-  const nbAgg = groupTotals(filterCube(data.cube, st, ['neighbourhood']), (r) => r.neighbourhood);
-  panels.v2.render({ st, nbAgg });
-  panels.v3.render({ st, nbAgg });
-
-  // V4 selalu menampilkan 4 pita host yang sesuai tipe kamar + wilayah
-  const hostRows = filterCube(data.cube, st, ['hostSegment']);
-  panels.v4.render({ st, rows: hostRows });
-
-  panels.v1.render({ st });
-  panels.v5.render({ st, rows: cubeFiltered });
-  panels.v6.render({ st });
-  panels.v7.render({ st });
-  panels.v8.render({ st });
+  // Hanya merender panel pada tab aktif agar ukuran SVG terbaca presisi (tidak clientWidth === 0) dan respons filter lebih cepat.
+  if (st.tab === 't1') {
+    const nbAgg = groupTotals(filterCube(data.cube, st, ['neighbourhood']), (r) => r.neighbourhood);
+    panels.v2.render({ st, nbAgg });
+    panels.v3.render({ st, nbAgg });
+    const hostRows = filterCube(data.cube, st, ['hostSegment']);
+    panels.v4.render({ st, rows: hostRows });
+  } else if (st.tab === 't2') {
+    panels.v7.render({ st });
+    panels.v8.render({ st });
+  } else if (st.tab === 't3') {
+    panels.v1.render({ st });
+    panels.v5.render({ st, rows: cubeFiltered });
+    panels.v6.render({ st });
+  }
 }
 
 let eventsBound = false;
@@ -212,6 +251,7 @@ async function boot() {
       const yf = s.yearFrom != null && years.includes(s.yearFrom) ? s.yearFrom : null;
       const yt = s.yearTo != null && years.includes(s.yearTo) ? s.yearTo : null;
       return {
+        tab: TAB_ORDER.includes(s.tab) ? s.tab : 't1',
         roomType: roomSet.has(s.roomType) ? s.roomType : 'ALL',
         hostSegment: hostSet.has(s.hostSegment) ? s.hostSegment : 'ALL',
         neighbourhood: nbSet.has(s.neighbourhood) ? s.neighbourhood : 'ALL',

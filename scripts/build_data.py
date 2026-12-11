@@ -595,7 +595,6 @@ def main() -> None:
         "notes": [
             "Okupansi (K2) dan pendapatan tahunan (K3) adalah estimasi model asumsi Inside Airbnb, bukan transaksi teramati.",
             "K3 pada kubus aditif menampilkan total dan rata-rata per listing (sum / n), sedangkan K4 memakai aproksimasi histogram bin-20 (galat maks 1 bin).",
-            "Target C3 mengikuti Opsi B (acuan M3 lintas 140 wilayah); seluruh nilai targets dibiarkan null sampai konfirmasi asdos.",
             "Tren ulasan (V1) hanya mencakup listing yang masih aktif pada snapshot Sep 2026 (bias penyintas).",
             "Kalender ke depan tidak membedakan malam terpesan dan malam diblokir host.",
             "Mata uang harga menggunakan CAD sesuai lokasi Toronto dan dokumentasi Inside Airbnb (simbol '$' pada berkas CSV).",

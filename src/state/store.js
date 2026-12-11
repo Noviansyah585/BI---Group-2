@@ -1,8 +1,9 @@
 /**
  * State filter global tunggal. Semua panel membaca state ini, sehingga angka antarpanel konsisten.
- * State disinkronkan ke URL (?tipe=&host=&wilayah=&dari=&sampai=&metrik=) agar tampilan bisa dibagikan.
+ * State disinkronkan ke URL (?tab=&tipe=&host=&wilayah=&dari=&sampai=&metrik=) agar tampilan bisa dibagikan.
  */
 const DEFAULTS = {
+  tab: 't1',
   roomType: 'ALL',
   hostSegment: 'ALL',
   neighbourhood: 'ALL',
@@ -12,6 +13,7 @@ const DEFAULTS = {
 };
 
 const URL_KEYS = {
+  tab: 'tab',
   roomType: 'tipe',
   hostSegment: 'host',
   neighbourhood: 'wilayah',

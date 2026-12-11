@@ -63,39 +63,56 @@
       <div id="kpi" class="kpi"></div>
     </section>
 
-    <section class="block" aria-labelledby="h-geo">
-      <h2 class="block-title" id="h-geo">Di wilayah mana listing terkonsentrasi?</h2>
-      <p class="block-lede">Diagram pencar dan peringkat memakai metrik yang sama agar wilayah bervolume tinggi dan bernilai tinggi langsung terlihat. Klik wilayah untuk menyaring seluruh halaman.</p>
+    <div class="tabbar-wrap">
+      <div class="tabbar" role="tablist" aria-label="Fokus analisis berdasarkan tujuan strategis">
+        <button type="button" class="tab-btn" role="tab" id="tabbtn-t1" data-tab="t1" aria-controls="tabpanel-t1" aria-selected="true" tabindex="0">
+          <span class="tab-kicker">Tujuan T1 · K1</span>
+          <span class="tab-title">Wilayah &amp; Operasi Komersial</span>
+          <span class="tab-desc">Sebaran 140 wilayah, 15 peringkat teratas, dan konsentrasi host</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="tabbtn-t2" data-tab="t2" aria-controls="tabpanel-t2" aria-selected="false" tabindex="-1">
+          <span class="tab-kicker">Tujuan T2 · K6</span>
+          <span class="tab-title">Kelengkapan Lisensi &amp; Properti</span>
+          <span class="tab-desc">Status nomor lisensi STR dan komposisi tipe kamar serta properti</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="tabbtn-t3" data-tab="t3" aria-controls="tabpanel-t3" aria-selected="false" tabindex="-1">
+          <span class="tab-kicker">Tujuan T3 · K2–K5</span>
+          <span class="tab-title">Ekonomi, Harga &amp; Ketersediaan</span>
+          <span class="tab-desc">Tren ulasan 2010–2026, distribusi harga, dan ketersediaan 365 hari</span>
+        </button>
+      </div>
+    </div>
+
+    <section class="block tabpanel" role="tabpanel" id="tabpanel-t1" aria-labelledby="tabbtn-t1">
+      <h2 class="block-title" id="h-geo">Di wilayah mana dan pada kelompok host mana operasi komersial terkonsentrasi?</h2>
+      <p class="block-lede">Diagram pencar dan peringkat memakai metrik yang sama agar wilayah bervolume tinggi dan bernilai tinggi langsung terlihat. Klik wilayah atau pita host untuk menyaring seluruh halaman.</p>
       <div class="grid">
         <section id="panel-v2" class="c-7"></section>
         <section id="panel-v3" class="c-5"></section>
       </div>
-    </section>
-
-    <section class="block" aria-labelledby="h-host">
-      <h2 class="block-title" id="h-host">Siapa yang mengelola, dan bagaimana aktivitasnya dari waktu ke waktu?</h2>
-      <p class="block-lede">Konsentrasi per pita ukuran host, ditambah aktivitas ulasan sebagai proksi permintaan.</p>
       <div class="grid">
-        <section id="panel-v4" class="c-5"></section>
-        <section id="panel-v1" class="c-7"></section>
+        <section id="panel-v4" class="c-12"></section>
       </div>
     </section>
 
-    <section class="block" aria-labelledby="h-price">
-      <h2 class="block-title" id="h-price">Seberapa mahal dan seberapa lama dibuka untuk sewa?</h2>
-      <p class="block-lede">Sebaran harga tayang dan komitmen ketersediaan 365 hari ke depan, per tipe kamar.</p>
-      <div class="grid">
-        <section id="panel-v5" class="c-6"></section>
-        <section id="panel-v6" class="c-6"></section>
-      </div>
-    </section>
-
-    <section class="block" aria-labelledby="h-comp">
+    <section class="block tabpanel" role="tabpanel" id="tabpanel-t2" aria-labelledby="tabbtn-t2" hidden>
       <h2 class="block-title" id="h-comp">Bagaimana kelengkapan nomor lisensi dan komposisi listing?</h2>
       <p class="block-lede">Status nomor lisensi tercantum atau tidak adalah indikator kelengkapan data, bukan penilaian hukum.</p>
       <div class="grid">
         <section id="panel-v7" class="c-5"></section>
         <section id="panel-v8" class="c-7"></section>
+      </div>
+    </section>
+
+    <section class="block tabpanel" role="tabpanel" id="tabpanel-t3" aria-labelledby="tabbtn-t3" hidden>
+      <h2 class="block-title" id="h-price">Bagaimana tren permintaan, sebaran harga, dan lama dibuka untuk sewa?</h2>
+      <p class="block-lede">Aktivitas ulasan sebagai proksi permintaan dari waktu ke waktu, disertai sebaran harga tayang dan komitmen ketersediaan 365 hari ke depan.</p>
+      <div class="grid">
+        <section id="panel-v1" class="c-12"></section>
+      </div>
+      <div class="grid">
+        <section id="panel-v5" class="c-6"></section>
+        <section id="panel-v6" class="c-6"></section>
       </div>
     </section>
   </main>

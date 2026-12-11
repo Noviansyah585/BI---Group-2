@@ -377,9 +377,80 @@ svg text {
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: var(--gap);
 }
+.grid + .grid {
+  margin-top: var(--gap);
+}
 .c-5 { grid-column: span 5; }
 .c-6 { grid-column: span 6; }
 .c-7 { grid-column: span 7; }
+.c-12 { grid-column: span 12; }
+
+/* ---------- Navigasi Tab Tujuan (T1–T3) ---------- */
+.tabbar-wrap {
+  margin-top: 32px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.tabbar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 13px 16px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-bottom: 3px solid transparent;
+  border-radius: var(--r) var(--r) 0 0;
+  margin-bottom: -1px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.tab-btn:hover {
+  background: #f5f2ea;
+  border-color: var(--line-strong);
+  border-bottom-color: transparent;
+  color: var(--ink);
+}
+.tab-btn[aria-selected="true"] {
+  background: var(--panel);
+  border-color: var(--line-strong);
+  border-bottom-color: var(--accent);
+  color: var(--ink);
+}
+.tab-kicker {
+  font-size: 0.71875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.tab-btn[aria-selected="true"] .tab-kicker {
+  color: var(--accent);
+}
+.tab-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: inherit;
+}
+.tab-desc {
+  font-size: 0.78125rem;
+  line-height: 1.38;
+  color: var(--ink-3);
+}
+.tabpanel {
+  padding-top: 26px;
+}
+.tabpanel[hidden] {
+  display: none;
+}
 
 /* ---------- KPI: lembar ringkas, bukan kartu ---------- */
 .kpi {
@@ -881,6 +952,27 @@ svg text {
     grid-template-columns: 1fr;
     gap: 22px;
   }
+  .tabbar {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .tabbar-wrap {
+    border-bottom: 0;
+  }
+  .tab-btn {
+    border-radius: var(--r);
+    border-bottom: 1px solid var(--line);
+    border-left: 3px solid transparent;
+    margin-bottom: 0;
+  }
+  .tab-btn:hover {
+    border-bottom-color: var(--line-strong);
+    border-left-color: transparent;
+  }
+  .tab-btn[aria-selected="true"] {
+    border-bottom-color: var(--line-strong);
+    border-left-color: var(--accent);
+  }
   .pill,
   .select,
   .btn,
@@ -913,6 +1005,7 @@ svg text {
   }
   .pill,
   .btn,
+  .tab-btn,
   .tip {
     transition: none;
   }
