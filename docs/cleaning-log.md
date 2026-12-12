@@ -1,7 +1,7 @@
 # Cleaning Log: Pipeline Inside Airbnb Toronto (Sep 2026)
 
-- Sumber folder: `DATA` (tidak di-commit ke git)
-- Dihasilkan oleh: `scripts/build_data.py` pada `2026-12-10T16:43:50.939591Z`
+- Sumber folder: `..\dataset` (tidak di-commit ke git)
+- Dihasilkan oleh: `scripts/build_data.py` pada `2026-12-11T15:40:34.712849Z`
 - Parameter (`config.json`): `HOST_MULTI_THRESHOLD=2`, `REVIEW_RATE=0.5` (sensitivitas [0.3, 0.72]), `DEFAULT_STAY=3`, `OCC_CAP=0.7`, `PRICE_CAP=1630.54`
 
 ## Ringkasan Aturan Cleaning dan Dampak (Terverifikasi dari Skrip)

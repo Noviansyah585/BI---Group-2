@@ -26,7 +26,7 @@ export function createPricePanel(root, { meta, actions }) {
   });
   panel.setScope({
     follows: ['roomType', 'hostSegment', 'neighbourhood'],
-    ignores: ['year'],
+    ignores: [],
   });
 
   function render({ st, rows }) {
@@ -57,7 +57,7 @@ export function createPricePanel(root, { meta, actions }) {
     const body = panel.body;
     body.innerHTML = '';
     const width = Math.max(300, body.clientWidth || 540);
-    const margin = { top: 24, right: 16, bottom: 26, left: 10 };
+    const margin = { top: 24, right: 34, bottom: 26, left: 10 };
     const facetH = 92;
     const gapY = 14;
     const totalH = activeRooms.length * facetH + (activeRooms.length - 1) * gapY + 26;
@@ -222,7 +222,10 @@ export function createPricePanel(root, { meta, actions }) {
           .axisBottom(x)
           .ticks(6)
           .tickSizeOuter(0)
-          .tickFormat((v) => fmtInt(v)),
+          .tickFormat((v) => {
+            if (v === displayMax) return `${fmtInt(v)}${tailCount > 0 ? '+' : ''} ${cur}`;
+            return fmtInt(v);
+          }),
       );
 
     const tailNote =

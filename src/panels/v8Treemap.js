@@ -9,20 +9,22 @@ import { inkOn, ROOM_COLOR, ROOM_ORDER, ROOM_TEXT, tint } from '../utils/palette
  * V8: treemap komposisi tipe kamar lalu tipe properti (tanpa donat atau pie).
  * Luas kotak = jumlah listing; warna = tipe kamar (satu warna per tipe kamar).
  */
-export function createCompositionPanel(root, { meta, property, actions }) {
+export function createCompositionPanel(root, { meta, actions }) {
   const minN = meta.parameters.PRIVACY_MIN_CELL_N;
   const panel = createPanel(root, {
     id: 'v8',
-    title: 'Komposisi tipe kamar dan tipe properti',
+    title: 'Komposisi tipe kamar & properti (Sep 2026)',
     unit: 'luas kotak sebanding dengan jumlah listing; warna mengikuti tipe kamar',
     source: meta.attribution,
   });
   panel.setScope({
     follows: ['roomType', 'hostSegment'],
-    ignores: ['neighbourhood', 'year'],
+    ignores: ['neighbourhood'],
   });
 
-  function render({ st }) {
+  function render({ st, property }) {
+    if (!property) return;
+    panel.syncScope(st);
     const filtered = property.filter(
       (r) =>
         (st.roomType === 'ALL' || r.room_type === st.roomType) &&
@@ -125,7 +127,7 @@ export function createCompositionPanel(root, { meta, property, actions }) {
       .attr('stroke-width', 1);
 
     groups
-      .filter((d) => d.x1 - d.x0 >= 68)
+      .filter((d) => d.x1 - d.x0 >= 68 && d.y1 - d.y0 >= 22)
       .append('text')
       .attr('x', (d) => d.x0 + 6)
       .attr('y', (d) => d.y0 + 13)
@@ -167,7 +169,7 @@ export function createCompositionPanel(root, { meta, property, actions }) {
       .attr('class', 'hit')
       .attr('tabindex', 0)
       .attr('role', 'graphics-symbol')
-      .attr('aria-label', (d) => `${d.data.rt} — ${d.data.name}: ${fmtInt(d.data.n)} listing (${fmtPct(d.data.n / total)})`)
+      .attr('aria-label', (d) => `${d.data.rt}, ${d.data.name}: ${fmtInt(d.data.n)} listing (${fmtPct(d.data.n / total)})`)
       .attr('width', (d) => Math.max(0, d.x1 - d.x0))
       .attr('height', (d) => Math.max(0, d.y1 - d.y0))
       .attr('rx', 2)
@@ -211,13 +213,16 @@ export function createCompositionPanel(root, { meta, property, actions }) {
       const ink = inkOn(fill);
       const lg = d3.select(this).append('g').attr('clip-path', `url(#v8-clip-${i})`).attr('pointer-events', 'none');
 
+      const maxChars = Math.max(6, Math.floor((w - 14) / (w > 140 ? 6.8 : 6.2)));
+      const shortLbl = d.data.name.length > maxChars ? `${d.data.name.slice(0, maxChars - 1)}…` : d.data.name;
+
       lg.append('text')
         .attr('x', 7)
         .attr('y', 16)
         .attr('font-size', w > 140 ? '12px' : '11px')
         .attr('font-weight', '600')
         .attr('fill', ink)
-        .text(d.data.name);
+        .text(shortLbl);
 
       if (h >= 42 && w >= 80) {
         lg.append('text')

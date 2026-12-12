@@ -37,6 +37,7 @@ REQUIRED_FILES = [
     "calendar_forward.json",
     "price_occupancy_grid.json",
     "review_scores.json",
+    "neighbourhoods.geojson",
 ]
 
 FORBIDDEN_KEYS = {
@@ -358,6 +359,9 @@ def main() -> None:
         errors.append("Jumlah monthly_reviews.reviews != meta.source_rows.reviews_summary")
     if len({r["neighbourhood"] for r in cube}) != meta["source_rows"]["neighbourhoods"]:
         errors.append("Jumlah wilayah unik di cube_listings != meta.source_rows.neighbourhoods")
+    geo_nbs = {f["properties"]["neighbourhood"] for f in loaded["neighbourhoods.geojson"]["features"]}
+    if geo_nbs != {r["neighbourhood"] for r in cube}:
+        errors.append("Daftar wilayah di neighbourhoods.geojson tidak cocok 100% dengan cube_listings")
 
     # 4. Uji silang independen (SQLite dari CSV mentah) bila mock == false
     bin_w = int(meta["parameters"]["PRICE_BIN_WIDTH"])

@@ -542,12 +542,84 @@ def main() -> None:
     # --- 5. Tulis seluruh berkas ke public/data/ (hapus berkas lama/tak terpakai) ---
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for obsolete in ("cube.json", "leadtime_bins.json", "neighbourhoods.geojson"):
+    for obsolete in ("cube.json", "leadtime_bins.json"):
         obs_p = out_dir / obsolete
         if obs_p.is_file():
             obs_p.unlink()
 
-    unique_nbs = len({r["neighbourhood"] for r in cube_rows})
+    # Hitung acuan target M3 (Opsi B) langsung dari distribusi 140 wilayah (tanpa angka hardcode)
+    nb_rollup: dict[str, dict] = {}
+    nb_bins: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+    for r in cube_rows:
+        nb = r["neighbourhood"]
+        acc = nb_rollup.get(nb)
+        if acc is None:
+            acc = {"n": 0, "kom": 0, "nol": 0, "av": 0, "occ": 0.0, "n_occ": 0, "rev": 0.0, "n_rev": 0}
+            nb_rollup[nb] = acc
+        acc["n"] += r["n_listing"]
+        acc["kom"] += r["n_komersial"]
+        acc["nol"] += r["n_tanpa_lisensi"]
+        acc["av"] += r["sum_availability"]
+        acc["occ"] += r["sum_occ"]
+        acc["n_occ"] += r["n_occ"]
+        acc["rev"] += r["sum_revenue"]
+        acc["n_rev"] += r["n_revenue"]
+        for b, cnt in r["price_bins"]:
+            nb_bins[nb][b] += cnt
+
+    def _pct(vals: list[float], q: float) -> float:
+        s = sorted(vals)
+        pos = q * (len(s) - 1)
+        lo = int(pos)
+        hi = min(lo + 1, len(s) - 1)
+        return s[lo] + (s[hi] - s[lo]) * (pos - lo)
+
+    def _med_bins(bc: dict[int, int]) -> float | None:
+        tot = sum(bc.values())
+        if not tot:
+            return None
+        half = tot / 2.0
+        cum = 0
+        for b in sorted(bc):
+            c = bc[b]
+            if cum + c >= half:
+                return b + ((half - cum) / c) * price_bin_w
+            cum += c
+        return None
+
+    k1_vals = [v["kom"] / v["n"] for v in nb_rollup.values() if v["n"] > 0]
+    k2_vals = [v["occ"] / v["n_occ"] for v in nb_rollup.values() if v["n_occ"] > 0]
+    k3m_vals = [v["rev"] / v["n_rev"] for v in nb_rollup.values() if v["n_rev"] > 0]
+    k4_vals = [m for m in (_med_bins(nb_bins[nb]) for nb in nb_rollup) if m is not None]
+    k5_vals = [v["av"] / v["n"] for v in nb_rollup.values() if v["n"] > 0]
+    k6_vals = [v["nol"] / v["n"] for v in nb_rollup.values() if v["n"] > 0]
+
+    # Kompresi ringan neighbourhoods.geojson (4 desimal ~11m, hanya properti neighbourhood)
+    def _round_coords(obj):
+        if isinstance(obj, list):
+            if obj and isinstance(obj[0], (int, float)):
+                return [round(x, 4) for x in obj]
+            return [_round_coords(x) for x in obj]
+        return obj
+
+    geo_path = input_dir / "neighbourhoods.geojson"
+    geo_raw = json.loads(geo_path.read_text(encoding="utf-8"))
+    geo_out = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"neighbourhood": f["properties"]["neighbourhood"]},
+                "geometry": {
+                    "type": f["geometry"]["type"],
+                    "coordinates": _round_coords(f["geometry"]["coordinates"]),
+                },
+            }
+            for f in geo_raw["features"]
+        ],
+    }
+
+    unique_nbs = len(nb_rollup)
     generated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     cal_dates = sorted(cal_daily.keys())
     meta = {
@@ -577,12 +649,12 @@ def main() -> None:
             "neighbourhoods": unique_nbs,
         },
         "targets": {
-            "k1_commercial_share": None,
-            "k2_est_occupancy": None,
-            "k3_est_revenue_total": None,
-            "k4_median_price": None,
-            "k5_avg_availability": None,
-            "k6_no_license_share": None,
+            "k1_commercial_share": {"mode": "max", "value": round(_pct(k1_vals, 0.50), 4), "label": "P50 antarwilayah (M3)"},
+            "k2_est_occupancy": {"mode": "range", "low": round(_pct(k2_vals, 0.50), 4), "high": round(_pct(k2_vals, 0.75), 4), "label": "P50–P75 antarwilayah (M3)"},
+            "k3_est_revenue_mean": {"mode": "range", "low": round(_pct(k3m_vals, 0.50), 2), "high": round(_pct(k3m_vals, 0.75), 2), "label": "P50–P75 rata-rata wilayah (M3)"},
+            "k4_median_price": {"mode": "range", "low": round(_pct(k4_vals, 0.50), 2), "high": round(_pct(k4_vals, 0.75), 2), "label": "P50–P75 antarwilayah (M3)"},
+            "k5_avg_availability": {"mode": "max", "value": round(_pct(k5_vals, 0.25), 2), "label": "P25 antarwilayah (M3)"},
+            "k6_no_license_share": {"mode": "max", "value": round(_pct(k6_vals, 0.25), 4), "label": "P25 antarwilayah (M3)"},
         },
         "cleaning_summary": [
             f"listings.csv: {counts['listings_used']:,} baris diproses, {counts['dup_listing_ids']:,} duplikat ID dibuang.",
@@ -593,8 +665,7 @@ def main() -> None:
             "Privasi: seluruh kolom nama, ID host/reviewer, teks ulasan, URL, koordinat listing individual, dan nomor lisensi asli tidak diekspor.",
         ],
         "notes": [
-            "Okupansi (K2) dan pendapatan tahunan (K3) adalah estimasi model asumsi Inside Airbnb, bukan transaksi teramati.",
-            "K3 pada kubus aditif menampilkan total dan rata-rata per listing (sum / n), sedangkan K4 memakai aproksimasi histogram bin-20 (galat maks 1 bin).",
+            "Okupansi (K2) dan pendapatan tahunan (K3) dihitung menggunakan model asumsi Inside Airbnb berdasarkan aktivitas ulasan.",
             "Tren ulasan (V1) hanya mencakup listing yang masih aktif pada snapshot Sep 2026 (bias penyintas).",
             "Kalender ke depan tidak membedakan malam terpesan dan malam diblokir host.",
             "Mata uang harga menggunakan CAD sesuai lokasi Toronto dan dokumentasi Inside Airbnb (simbol '$' pada berkas CSV).",
@@ -613,6 +684,7 @@ def main() -> None:
         "calendar_forward.json": json.dumps(cal_rows, separators=(",", ":"), ensure_ascii=False),
         "price_occupancy_grid.json": json.dumps(po_grid_rows, separators=(",", ":"), ensure_ascii=False),
         "review_scores.json": json.dumps(rating_rows, separators=(",", ":"), ensure_ascii=False),
+        "neighbourhoods.geojson": json.dumps(geo_out, separators=(",", ":"), ensure_ascii=False),
     }
 
     total_bytes = 0

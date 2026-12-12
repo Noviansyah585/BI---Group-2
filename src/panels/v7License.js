@@ -9,7 +9,7 @@ import { HOST_LABEL, HOST_ORDER, inkOn, LICENSE_COLOR, LICENSE_ORDER, ROOM_ORDER
  * V7: status kelengkapan nomor lisensi (batang bertumpuk 100%) per tipe kamar atau per segmen host.
  * Bahasa netral ("Tercantum (STR)", "Tidak tercantum", "Dikecualikan (Exempt)", "Lainnya").
  */
-export function createLicensePanel(root, { meta, license, actions }) {
+export function createLicensePanel(root, { meta, actions }) {
   const minN = meta.parameters.PRIVACY_MIN_CELL_N;
   const controls = `<div class="seg" role="group" aria-label="Pengelompokan status lisensi">
       <button type="button" data-by="room" aria-pressed="true">Per tipe kamar</button>
@@ -18,14 +18,14 @@ export function createLicensePanel(root, { meta, license, actions }) {
 
   const panel = createPanel(root, {
     id: 'v7',
-    title: 'Status kelengkapan nomor lisensi',
+    title: 'Status kelengkapan nomor lisensi (Sep 2026)',
     unit: 'persen listing pada tiap kelompok (batang bertumpuk 100%)',
     controlsHtml: controls,
     source: meta.attribution,
   });
   panel.setScope({
     follows: ['roomType', 'hostSegment'],
-    ignores: ['neighbourhood', 'year'],
+    ignores: ['neighbourhood'],
   });
 
   let groupBy = 'room';
@@ -40,7 +40,9 @@ export function createLicensePanel(root, { meta, license, actions }) {
 
   function render(args) {
     last = args;
-    const { st } = args;
+    const { st, license } = args;
+    if (!license) return;
+    panel.syncScope(st);
     const filtered = license.filter(
       (r) =>
         (st.roomType === 'ALL' || r.room_type === st.roomType) &&
@@ -83,12 +85,18 @@ export function createLicensePanel(root, { meta, license, actions }) {
     ).join('');
     body.appendChild(keyRow);
 
+    const subNote = document.createElement('p');
+    subNote.className = 'panel-subnote';
+    subNote.textContent = 'Catatan: kategori tidak tercantum mencakup pula listing sewa jangka panjang (28+ malam).';
+    body.appendChild(subNote);
+
     const width = Math.max(300, body.clientWidth || 460);
     const labelW = width < 430 ? 104 : 132;
-    const rightW = 54;
+    const rightW = 76;
     const rowH = 44;
+    const topPad = 18;
     const barW = Math.max(80, width - labelW - rightW);
-    const height = items.length * rowH + 26;
+    const height = topPad + items.length * rowH + 26;
     const x = d3.scaleLinear().domain([0, 1]).range([0, barW]);
 
     const svg = d3
@@ -100,8 +108,16 @@ export function createLicensePanel(root, { meta, license, actions }) {
       .attr('role', 'img')
       .attr('aria-label', `Batang bertumpuk 100 persen status kelengkapan nomor lisensi per ${groupBy === 'room' ? 'tipe kamar' : 'segmen host'}`);
 
+    svg
+      .append('text')
+      .attr('class', 'lbl-3 lbl-strong')
+      .attr('x', width - 2)
+      .attr('y', 12)
+      .attr('text-anchor', 'end')
+      .text('Tanpa lisensi');
+
     items.forEach((d, i) => {
-      const y0 = i * rowH + 6;
+      const y0 = topPad + i * rowH + 4;
       const g = svg.append('g').attr('transform', `translate(0,${y0})`);
       const hidden = isHidden(d.total, minN);
 
@@ -161,7 +177,7 @@ export function createLicensePanel(root, { meta, license, actions }) {
               ['Jumlah listing', fmtInt(s.cnt)],
               ['Total kelompok', fmtInt(d.total)],
             ],
-            'Status kelengkapan data; bukan penilaian kepatuhan hukum.',
+            'Status kelengkapan pencantuman nomor lisensi pada data listing.',
           );
 
         rect
@@ -197,7 +213,7 @@ export function createLicensePanel(root, { meta, license, actions }) {
     svg
       .append('g')
       .attr('class', 'axis')
-      .attr('transform', `translate(${labelW},${items.length * rowH + 4})`)
+      .attr('transform', `translate(${labelW},${topPad + items.length * rowH + 2})`)
       .call(
         d3
           .axisBottom(x)
@@ -206,16 +222,8 @@ export function createLicensePanel(root, { meta, license, actions }) {
           .tickFormat((v) => `${Math.round(v * 100)}%`),
       );
 
-    svg
-      .append('text')
-      .attr('class', 'lbl-3')
-      .attr('x', width - 2)
-      .attr('y', items.length * rowH + 19)
-      .attr('text-anchor', 'end')
-      .text('K6');
-
     panel.setNote(
-      'Kolom kanan menampilkan porsi "Tidak tercantum" (K6). Listing tanpa nomor lisensi tercantum mencakup pula sewa jangka panjang (≥ 28 malam) atau kategori lain yang mungkin tidak mensyaratkan registrasi; indikator ini bukan penilaian hukum.',
+      'Kolom kanan menampilkan porsi "Tidak tercantum" (K6). Listing tanpa nomor lisensi mencakup pula sewa jangka panjang (28 malam ke atas) atau kategori lain yang mungkin dikecualikan dari registrasi STR.',
     );
 
     panel.setTable({

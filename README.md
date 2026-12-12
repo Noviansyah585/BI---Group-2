@@ -2,7 +2,7 @@
 
 Proyek Tugas 1 Business Intelligence (Kelas B, ITK Sistem Informasi): pipeline data Python (streaming, bebas data pribadi) + kontrak JSON kubus agregat + dashboard statis **Vite + vanilla JS + D3.js v7**.
 
-> **Status saat ini (10 Desember 2026):** Pipeline data, validasi independen, dan seluruh panel dashboard **Must (V0–V4) & Should (V5–V8)** berbasis **Vite + vanilla JS + D3.js v7** sudah selesai dibangun dan lulus `npm run check` (`validate.py` + `vite build`). Panel Could (V9–V11) belum dibangun sesuai lingkup awal.
+> **Status saat ini (12 Desember 2026):** Pipeline data, validasi independen, dan seluruh panel dashboard **Must (V0–V4) & Should (V5–V8)** berbasis **Vite + vanilla JS + D3.js v7** sudah selesai dibangun dengan tata letak sidebar gelap yang dapat dilipat (*collapsible*), kanvas putih menyatu, 6 KPI dengan acuan target M3, peta choropleth kartografis 140 wilayah (`V2`), serta peringkat seluruh wilayah yang dapat di-scroll (`V3`), dan lulus `npm run check` (`validate.py` + `vite build`). Panel Could (V9–V11) belum dibangun sesuai lingkup awal.
 
 Jalankan dashboard lokal setelah `npm install`:
 ```powershell
@@ -30,7 +30,7 @@ npm install
 # 2. (Opsional) Profil seluruh berkas CSV mentah secara streaming
 python scripts/profile.py --input-dir DATA
 
-# 3. Bangun seluruh 11 berkas JSON agregat ke public/data/ + docs/cleaning-log.md
+# 3. Bangun seluruh 12 berkas agregat ke public/data/ + docs/cleaning-log.md
 python scripts/build_data.py --input-dir DATA --config config.json --out public/data
 
 # 4. Validasi kontrak, invarian, audit privasi, & uji silang SQLite independen
@@ -41,14 +41,15 @@ npm run validate
 
 ---
 
-## 3. Keluaran Data di `public/data/` (11 Berkas JSON, < 1 MB)
+## 3. Keluaran Data di `public/data/` (12 Berkas, 1,57 MB)
 
 Lihat skema lengkap di [docs/DATA_CONTRACT.md](docs/DATA_CONTRACT.md):
 
 | Berkas | Panel | Isi |
 |---|---|---|
-| `meta.json` | Global | Status `mock`, parameter model dari `config.json`, periode, atribusi, ringkasan cleaning |
+| `meta.json` | Global | Status `mock`, parameter model dari `config.json`, acuan target M3, periode, atribusi, ringkasan cleaning |
 | `cube_listings.json` | V0, V2, V3, V4, V5 | Kubus aditif `room_type × host_segment × neighbourhood` + `price_bins` (lebar bin 20) |
+| `neighbourhoods.geojson` | V2 | Geometri poligon 140 wilayah resmi Toronto (kompresi 4 desimal, 818,6 KB, 100% cocok `neighbourhood_cleansed`) |
 | `monthly_reviews.json` | V1 | Aktivitas ulasan bulanan (`ym × room_type × host_segment`, 2010–2026) |
 | `host_segments.json` | Cadangan V4 | Porsi listing & estimasi pendapatan per pita jumlah listing host (`1`, `2-3`, `4-9`, `10+`) |
 | `hist_price.json` | Cadangan V5 | Histogram harga per malam (`0 < price <= 1630.54`, bin 20) |

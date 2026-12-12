@@ -11,25 +11,25 @@ export const HOST_LABEL = {
 };
 export const LICENSE_ORDER = ['Tercantum (STR)', 'Tidak tercantum', 'Dikecualikan (Exempt)', 'Lainnya'];
 
-/** Satu warna per tipe kamar (Okabe-Ito, aman buta warna). Dipakai konsisten di semua panel. */
+/** Satu warna per tipe kamar (ramah buta warna, aksen coral khas Airbnb untuk Entire home/apt). */
 export const ROOM_COLOR = {
-  'Entire home/apt': '#0072B2',
-  'Private room': '#D55E00',
+  'Entire home/apt': '#E04F54',
+  'Private room': '#0072B2',
   'Hotel room': '#009E73',
-  'Shared room': '#CC79A7',
+  'Shared room': '#8E5EA2',
 };
 
 /** Varian lebih gelap untuk teks berwarna agar kontras ≥ 4,5:1 di latar putih. */
 export const ROOM_TEXT = {
-  'Entire home/apt': '#005A8C',
-  'Private room': '#A34700',
+  'Entire home/apt': '#B93238',
+  'Private room': '#005A8C',
   'Hotel room': '#006A4D',
-  'Shared room': '#8A3F68',
+  'Shared room': '#6B3F80',
 };
 
 export const INK = '#1D232A';
 export const INK_2 = '#4A525B';
-export const ACCENT = '#14557B';
+export const ACCENT = '#E04F54';
 export const NEUTRAL_BAR = '#8A949D';
 
 export const LICENSE_COLOR = {
