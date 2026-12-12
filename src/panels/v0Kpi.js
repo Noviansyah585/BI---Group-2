@@ -29,13 +29,13 @@ function evalTarget(tDef, currentVal, fmt) {
     let tone = 'neutral';
     if (currentVal != null) {
       if (currentVal >= tDef.low && currentVal <= tDef.high) {
-        label = 'Dalam rentang';
+        label = 'Dalam rentang tipikal';
         tone = 'ok';
       } else if (currentVal > tDef.high) {
-        label = 'Di atas P75';
+        label = 'Di atas rentang tipikal';
         tone = 'neutral';
       } else {
-        label = 'Di bawah P50';
+        label = 'Di bawah rentang tipikal';
         tone = 'neutral';
       }
     }
@@ -110,8 +110,11 @@ export function renderKpi(el, { now, all, filtered, meta }) {
       name: 'K3 Pendapatan',
       value: fmtCompact(now.k3Total),
       unit: cur,
-      delta: filtered && all.k3Total ? `Porsi ${fmtPct((now.k3Total || 0) / all.k3Total)} dari Toronto` : '',
-      target: evalTarget(targets[TARGET_KEY.k3], now.k3Mean, fmtCompact),
+      delta: filtered && all.k3Total
+        ? `Rata-rata ${fmtCompact(now.k3Mean)}/listing · ${fmtPct((now.k3Total || 0) / all.k3Total)} kota`
+        : `Rata-rata ${fmtCompact(now.k3Mean)} ${cur}/listing`,
+      target: evalTarget(targets[TARGET_KEY.k3], now.k3Mean, (v) => `${fmtCompact(v)}`),
+      targetSuffix: '/listing',
       info: () =>
         tipHtml(
           'K3 · Estimasi Pendapatan Tahunan (Hasil)',
@@ -192,8 +195,9 @@ export function renderKpi(el, { now, all, filtered, meta }) {
         bodyHtml = `<p class="kpi-value is-muted">n &lt; ${minN}</p>`;
       } else {
         const deltaHtml = it.delta ? `<p class="kpi-delta">${esc(it.delta)}</p>` : '';
+        const targetShort = it.target.short ? `${it.target.short}${it.targetSuffix || ''}` : '';
         const statusHtml = it.target.label
-          ? `<p class="kpi-meta"><i class="s-dot is-${it.target.tone}" aria-hidden="true"></i><span class="kpi-meta-st">${esc(it.target.label)}</span><span class="kpi-meta-val">· ${esc(it.target.short)}</span></p>`
+          ? `<p class="kpi-meta"><i class="s-dot is-${it.target.tone}" aria-hidden="true"></i><span class="kpi-meta-st">${esc(it.target.label)}</span><span class="kpi-meta-val">· ${esc(targetShort)}</span></p>`
           : '';
         bodyHtml = `<p class="kpi-value${it.target.alert ? ' is-alert' : ''}">${esc(it.value)}<small>${esc(it.unit)}</small></p>${deltaHtml}${statusHtml}`;
       }

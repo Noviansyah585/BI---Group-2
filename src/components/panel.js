@@ -37,8 +37,7 @@ export function createPanel(root, { id, title, unit = '', controlsHtml = '', not
     </header>
     <div class="panel-body" data-role="body"></div>
     <div class="panel-table" id="${tableId}" data-role="table" hidden></div>
-    <footer class="panel-foot">
-      <p class="panel-source" data-role="source">${esc(source)}</p>
+    <footer class="panel-foot" data-role="foot" hidden>
       <span class="panel-ignore" data-role="ignore"></span>
     </footer>
   `;
@@ -48,11 +47,34 @@ export function createPanel(root, { id, title, unit = '', controlsHtml = '', not
   const tableEl = q('table');
   const toggle = q('toggle-table');
   const infoBtn = q('info');
+  const footEl = q('foot');
   const ignoreEl = q('ignore');
 
   let tableSpec = null;
   let tableOpen = false;
   let metaInfo = { title, unit, note: stripTags(note), follows: [], ignores: [], extra: '' };
+
+  function exportCsv() {
+    if (!tableSpec || !tableSpec.rows.length) return;
+    const { columns, rows } = tableSpec;
+    const csvCell = (val) => {
+      const s = String(val ?? '');
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [
+      columns.map((c) => csvCell(c.label)).join(','),
+      ...rows.map((r) => columns.map((c) => csvCell(r[c.key] ?? '')).join(',')),
+    ];
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${id}-toronto-sep-2026.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
 
   function paintTable() {
     if (!tableOpen) return;
@@ -70,14 +92,24 @@ export function createPanel(root, { id, title, unit = '', controlsHtml = '', not
             .join('')}</tr>`,
       )
       .join('');
-    tableEl.innerHTML = `<table class="data-table"><caption>${esc(caption)}</caption><thead><tr>${head}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+    tableEl.innerHTML = `
+      <div class="table-toolbar">
+        <span class="table-caption">${esc(caption)} (${rows.length} baris)</span>
+        <button type="button" class="btn-link" data-role="download-csv">Unduh CSV</button>
+      </div>
+      <table class="data-table"><caption class="sr-only">${esc(caption)}</caption><thead><tr>${head}</tr></thead><tbody>${bodyRows}</tbody></table>
+    `;
+    const csvBtn = tableEl.querySelector('[data-role="download-csv"]');
+    if (csvBtn) csvBtn.addEventListener('click', exportCsv);
   }
 
   function showInfo() {
     const rows = [];
     if (metaInfo.unit) rows.push(['Satuan', metaInfo.unit]);
     if (metaInfo.follows.length) rows.push(['Mengikuti filter', metaInfo.follows.map((k) => FILTER_NAME[k]).join(', ')]);
-    if (metaInfo.ignores.length) rows.push(['Abaikan filter', metaInfo.ignores.map((k) => FILTER_NAME[k]).join(', ')]);
+    if (metaInfo.ignores.includes('neighbourhood')) {
+      rows.push(['Cakupan wilayah', 'Seluruh Toronto (data panel ini tidak dipecah per wilayah)']);
+    }
     const footNote = [metaInfo.note, metaInfo.extra].filter(Boolean).join(' ');
     showTip(tipHtml(metaInfo.title, rows, footNote), infoBtn);
   }
@@ -109,7 +141,18 @@ export function createPanel(root, { id, title, unit = '', controlsHtml = '', not
       metaInfo.follows = follows;
       metaInfo.ignores = ignores;
       metaInfo.extra = extra;
-      ignoreEl.textContent = ignores.length ? `Abaikan filter: ${ignores.map((k) => FILTER_NAME[k]).join(', ')}` : '';
+      ignoreEl.textContent = '';
+      footEl.hidden = true;
+    },
+    syncScope: (st) => {
+      const nbActive = st && st.neighbourhood && st.neighbourhood !== 'ALL';
+      if (metaInfo.ignores.includes('neighbourhood') && nbActive) {
+        ignoreEl.textContent = 'Menampilkan seluruh Toronto (data panel ini tidak dipecah per wilayah).';
+        footEl.hidden = false;
+      } else {
+        ignoreEl.textContent = '';
+        footEl.hidden = true;
+      }
     },
     setNote: (html) => {
       metaInfo.note = stripTags(html);

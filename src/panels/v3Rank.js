@@ -11,10 +11,22 @@ function truncate(text, max) {
 
 function cityBenchmark(metricId, allKpi) {
   if (!allKpi) return null;
-  if (metricId === 'k1') return allKpi.k1;
-  if (metricId === 'k4') return allKpi.k4;
-  if (metricId === 'k6') return allKpi.k6;
-  if (metricId === 'k2') return allKpi.k2;
+  if (metricId === 'k1') return { value: allKpi.k1, label: 'Rata-rata Toronto' };
+  if (metricId === 'k4') return { value: allKpi.k4, label: 'Median Toronto' };
+  if (metricId === 'k6') return { value: allKpi.k6, label: 'Rata-rata Toronto' };
+  if (metricId === 'k2') return { value: allKpi.k2, label: 'Rata-rata Toronto' };
+  return null;
+}
+
+function metricTarget(metricId, meta) {
+  const t = meta?.targets;
+  if (!t) return null;
+  if (metricId === 'k1' && t.k1_commercial_share?.value != null) {
+    return { value: t.k1_commercial_share.value, label: 'Target maks.' };
+  }
+  if (metricId === 'k6' && t.k6_no_license_share?.value != null) {
+    return { value: t.k6_no_license_share.value, label: 'Target maks.' };
+  }
   return null;
 }
 
@@ -31,7 +43,7 @@ export function createRankPanel(root, { metrics, meta, nbNames, actions }) {
   });
   panel.setScope({
     follows: ['roomType', 'hostSegment'],
-    ignores: ['year'],
+    ignores: [],
     extra: 'Gulir untuk melihat semua wilayah · Klik baris untuk filter.',
   });
 
@@ -56,15 +68,21 @@ export function createRankPanel(root, { metrics, meta, nbNames, actions }) {
     body.innerHTML = '';
 
     const bench = cityBenchmark(metric.id, allKpi);
-    const maxVal = Math.max(d3.max(shown, (d) => d.value) || 0, bench || 0);
+    const target = metricTarget(metric.id, meta);
+    const maxVal = Math.max(d3.max(shown, (d) => d.value) || 0, bench?.value || 0, target?.value || 0);
 
-    // Header acuan kota singkat di atas daftar scroll
+    // Header acuan kota + target M3 + petunjuk klik di atas daftar scroll
+    const hdr = document.createElement('div');
+    hdr.className = 'rank-bench-bar';
+    const refItems = [];
     if (bench != null) {
-      const hdr = document.createElement('div');
-      hdr.className = 'rank-bench-bar';
-      hdr.innerHTML = `<span class="rank-bench-line" aria-hidden="true"></span><span>Acuan seluruh Toronto: <b>${metric.fmt(bench)}</b></span>`;
-      body.appendChild(hdr);
+      refItems.push(`<span class="rank-bench-left"><span class="rank-bench-line" aria-hidden="true"></span><span>${bench.label}: <b>${metric.fmt(bench.value)}</b></span></span>`);
     }
+    if (target != null) {
+      refItems.push(`<span class="rank-bench-left"><span class="rank-bench-line is-target" aria-hidden="true"></span><span>${target.label}: <b>${metric.fmt(target.value)}</b></span></span>`);
+    }
+    hdr.innerHTML = `<span class="rank-bench-refs">${refItems.join('')}</span><span class="panel-hint">Klik baris untuk menyaring</span>`;
+    body.appendChild(hdr);
 
     const scroller = document.createElement('div');
     scroller.className = 'rank-scroll';
@@ -73,8 +91,8 @@ export function createRankPanel(root, { metrics, meta, nbNames, actions }) {
     const width = Math.max(290, (body.clientWidth || 420) - 10);
     const compact = width < 400;
     const rankW = 26;
-    const labelW = compact ? 116 : 158;
-    const rightW = compact ? 86 : 104;
+    const labelW = compact ? 116 : width >= 440 ? 176 : 156;
+    const rightW = compact ? 86 : 102;
     const rowH = 26;
     const height = shown.length * rowH + 8;
     const barX = rankW + labelW;
@@ -91,14 +109,24 @@ export function createRankPanel(root, { metrics, meta, nbNames, actions }) {
       .attr('role', 'group')
       .attr('aria-label', `Peringkat ${shown.length} wilayah menurut ${metric.title.toLowerCase()}`);
 
-    // Garis acuan kota vertikal putus-putus di belakang batang
+    // Garis acuan kota & target M3 vertikal putus-putus di belakang batang
     if (bench != null && maxVal > 0) {
-      const bx = barX + x(bench);
+      const bx = barX + x(bench.value);
       svg
         .append('line')
         .attr('class', 'rank-bench-rule')
         .attr('x1', bx)
         .attr('x2', bx)
+        .attr('y1', 2)
+        .attr('y2', height - 4);
+    }
+    if (target != null && maxVal > 0) {
+      const tx = barX + x(target.value);
+      svg
+        .append('line')
+        .attr('class', 'rank-bench-rule is-target')
+        .attr('x1', tx)
+        .attr('x2', tx)
         .attr('y1', 2)
         .attr('y2', height - 4);
     }
@@ -117,6 +145,8 @@ export function createRankPanel(root, { metrics, meta, nbNames, actions }) {
         (d, i) =>
           `Peringkat ${i + 1}, ${d.name}: ${metric.fmt(d.value)}, ${fmtInt(d.n)} ${metric.nWord}. Tekan Enter untuk menyaring wilayah.`,
       );
+
+    rows.append('title').text((d, i) => `#${i + 1} ${d.name}: ${metric.fmt(d.value)} (${fmtInt(d.n)} ${metric.nWord})`);
 
     rows
       .append('rect')
@@ -173,7 +203,8 @@ export function createRankPanel(root, { metrics, meta, nbNames, actions }) {
         [
           ['Peringkat', `${rank} dari ${shown.length} wilayah`],
           [metric.title, metric.fmt(d.value)],
-          ...(bench != null ? [['Acuan Toronto', metric.fmt(bench)]] : []),
+          ...(bench != null ? [[bench.label, metric.fmt(bench.value)]] : []),
+          ...(target != null ? [[target.label, metric.fmt(target.value)]] : []),
           [`Dasar (${metric.nWord})`, fmtInt(d.n)],
         ],
         st.neighbourhood === d.name ? 'Klik untuk menghapus filter wilayah.' : 'Klik untuk menyaring halaman ke wilayah ini.',

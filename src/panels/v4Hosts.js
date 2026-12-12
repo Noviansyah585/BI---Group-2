@@ -12,13 +12,13 @@ import { ACCENT, HOST_LABEL, HOST_ORDER, NEUTRAL_BAR } from '../utils/palette.js
 export function createHostPanel(root, { meta, actions }) {
   const panel = createPanel(root, {
     id: 'v4',
-    title: 'Konsentrasi host',
+    title: 'Konsentrasi host (Sep 2026)',
     unit: 'persen dari total listing dan dari total estimasi pendapatan, per pita jumlah listing host',
     source: meta.attribution,
   });
   panel.setScope({
     follows: ['roomType', 'neighbourhood'],
-    ignores: ['year'],
+    ignores: [],
     extra: 'Keempat pita selalu tampil; pita terpilih diberi tanda. Klik pita untuk menyaring segmen host.',
   });
   const minN = meta.parameters.PRIVACY_MIN_CELL_N;
@@ -62,13 +62,24 @@ export function createHostPanel(root, { meta, actions }) {
     }
     body.appendChild(lead);
 
+    const keyRow = document.createElement('div');
+    keyRow.className = 'keyrow keyrow-split';
+    keyRow.innerHTML = `
+      <span class="keyrow-items">
+        <span class="key-item"><i class="key-swatch" style="background:${NEUTRAL_BAR}"></i>Porsi listing</span>
+        <span class="key-item"><i class="key-swatch" style="background:${ACCENT}"></i>Porsi estimasi pendapatan</span>
+      </span>
+      <span class="panel-hint">Klik pita host untuk menyaring</span>
+    `;
+    body.appendChild(keyRow);
+
     const width = Math.max(300, body.clientWidth || 440);
-    const compact = width < 440;
+    const compact = width < 420;
     const labelW = compact ? 92 : 112;
-    const bandH = 66;
+    const bandH = 62;
     const height = items.length * bandH + 6;
     const maxShare = d3.max(items, (d) => Math.max(d.shareL || 0, d.shareR || 0)) || 1;
-    const barMax = Math.max(60, width - labelW - (compact ? 118 : 188));
+    const barMax = Math.max(80, width - labelW - 58);
     const x = d3.scaleLinear().domain([0, maxShare]).range([0, barMax]);
 
     const svg = d3
@@ -119,7 +130,7 @@ export function createHostPanel(root, { meta, actions }) {
       { key: 'shareR', y: 32, color: ACCENT, label: 'estimasi pendapatan' },
     ];
     for (const b of bars) {
-      g.filter((d) => !d.hidden && d[b.key] != null)
+      g.filter((d) => !d.hidden && d.n > 0 && d[b.key] != null)
         .append('rect')
         .attr('x', labelW)
         .attr('y', b.y)
@@ -127,12 +138,12 @@ export function createHostPanel(root, { meta, actions }) {
         .attr('rx', 2)
         .attr('width', (d) => Math.max(2, x(d[b.key])))
         .attr('fill', b.color);
-      g.filter((d) => !d.hidden && d[b.key] != null)
+      g.filter((d) => !d.hidden && d.n > 0 && d[b.key] != null)
         .append('text')
-        .attr('class', 'lbl')
+        .attr('class', 'lbl lbl-strong')
         .attr('x', (d) => labelW + Math.max(2, x(d[b.key])) + 6)
         .attr('y', b.y + 11.5)
-        .html((d) => `<tspan class="lbl-strong">${fmtPct(d[b.key])}</tspan><tspan class="lbl-3" dx="5">${b.label}</tspan>`);
+        .text((d) => fmtPct(d[b.key]));
     }
     g.filter((d) => d.hidden)
       .append('text')

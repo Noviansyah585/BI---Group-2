@@ -21,10 +21,17 @@ function spreadLabels(items, minGap, lo, hi) {
  * V1: aktivitas ulasan per bulan (proksi permintaan, bukan pemesanan).
  * Mode "Garis waktu": satu garis per tipe kamar. Mode "Tumpuk per tahun": bulan 1–12, satu garis per tahun.
  */
-export function createReviewsPanel(root, { meta, monthly, actions }) {
-  const controls = `<div class="seg" role="group" aria-label="Mode tampilan tren ulasan">
+export function createReviewsPanel(root, { meta, actions }) {
+  const controls = `
+    <div class="seg" role="group" aria-label="Mode tampilan tren ulasan">
       <button type="button" data-mode="timeline" aria-pressed="true">Garis waktu</button>
       <button type="button" data-mode="years" aria-pressed="false">Tumpuk per tahun</button>
+    </div>
+    <div class="panel-year-ctrl" role="group" aria-label="Rentang tahun ulasan">
+      <span class="panel-ctrl-lbl">Tahun</span>
+      <select data-role="year-from" class="select select-year" aria-label="Dari tahun"></select>
+      <span class="year-dash" aria-hidden="true">–</span>
+      <select data-role="year-to" class="select select-year" aria-label="Sampai tahun"></select>
     </div>`;
   const panel = createPanel(root, {
     id: 'v1',
@@ -35,7 +42,10 @@ export function createReviewsPanel(root, { meta, monthly, actions }) {
   });
   panel.setScope({ follows: ['roomType', 'hostSegment', 'year'], ignores: ['neighbourhood'] });
 
-  const [minYear, maxYear] = d3.extent(monthly, (r) => r.year);
+  const selFrom = panel.root.querySelector('[data-role="year-from"]');
+  const selTo = panel.root.querySelector('[data-role="year-to"]');
+  const yearCtrl = panel.root.querySelector('.panel-year-ctrl');
+
   const lastIso = meta.reviews_period.to; // mis. 2026-09-18
   const lastYm = lastIso.slice(0, 7);
   const lastDay = Number(lastIso.slice(8, 10));
@@ -44,6 +54,10 @@ export function createReviewsPanel(root, { meta, monthly, actions }) {
 
   let mode = 'timeline';
   let last = null;
+  let yearsInit = false;
+  let minYear = Number(meta.reviews_period.from.slice(0, 4));
+  let maxYear = Number(meta.reviews_period.to.slice(0, 4));
+
   panel.root.querySelectorAll('[data-mode]').forEach((b) =>
     b.addEventListener('click', () => {
       mode = b.dataset.mode;
@@ -52,11 +66,39 @@ export function createReviewsPanel(root, { meta, monthly, actions }) {
     }),
   );
 
+  selFrom.addEventListener('change', (e) => {
+    const yf = Number(e.target.value);
+    const yt = last?.st?.yearTo ?? maxYear;
+    actions.setYearRange(yf, Math.max(yf, yt));
+  });
+  selTo.addEventListener('change', (e) => {
+    const yt = Number(e.target.value);
+    const yf = last?.st?.yearFrom ?? minYear;
+    actions.setYearRange(Math.min(yf, yt), yt);
+  });
+
   function render(args) {
     last = args;
-    const { st } = args;
-    const yf = st.yearFrom ?? minYear;
-    const yt = st.yearTo ?? maxYear;
+    const { st, monthly } = args;
+    if (!monthly || !monthly.length) return;
+    panel.syncScope(st);
+
+    if (!yearsInit) {
+      yearsInit = true;
+      const years = [...new Set(monthly.map((r) => r.year))].sort((a, b) => a - b);
+      minYear = years[0];
+      maxYear = years[years.length - 1];
+      const opts = years.map((y) => `<option value="${y}">${y}</option>`).join('');
+      selFrom.innerHTML = opts;
+      selTo.innerHTML = opts;
+    }
+
+    const yf = Math.max(minYear, Math.min(maxYear, st.yearFrom ?? minYear));
+    const yt = Math.max(yf, Math.min(maxYear, st.yearTo ?? maxYear));
+    selFrom.value = String(yf);
+    selTo.value = String(yt);
+    yearCtrl.classList.toggle('is-active', yf !== minYear || yt !== maxYear);
+
     const rows = monthly.filter(
       (r) =>
         r.year >= yf &&
@@ -239,19 +281,30 @@ export function createReviewsPanel(root, { meta, monthly, actions }) {
         .attr('d', line);
     }
 
-    const labelEvery = years.length > 9 ? 3 : 1;
-    const ends = spreadLabels(
-      series
-        .map((s, i) => {
-          const defs = s.values.filter((d) => d.def);
-          const lastPt = defs[defs.length - 1];
-          return lastPt && (i % labelEvery === 0 || s.year === latest) ? { key: String(s.year), y: y(lastPt.v), x: x(lastPt.m), year: s.year } : null;
-        })
-        .filter(Boolean),
-      13,
-      6,
-      ih,
-    );
+    const labelEvery = years.length > 9 ? 4 : 1;
+    const recentCutoff = latest - 2;
+    const rightLabels = [];
+    const inlineLabels = [];
+
+    series.forEach((s, i) => {
+      const defs = s.values.filter((d) => d.def);
+      const lastPt = defs[defs.length - 1];
+      if (!lastPt) return;
+      const shouldShow = s.year >= recentCutoff || i === 0 || i % labelEvery === 0;
+      if (!shouldShow) return;
+      if (lastPt.m < 12) {
+        inlineLabels.push({
+          key: `${s.year} (s.d. ${MONTHS_SHORT[lastPt.m - 1]})`,
+          x: x(lastPt.m) + 6,
+          y: y(lastPt.v),
+          year: s.year,
+        });
+      } else {
+        rightLabels.push({ key: String(s.year), y: y(lastPt.v), year: s.year });
+      }
+    });
+
+    const ends = spreadLabels(rightLabels, 13, 6, ih);
     g.selectAll('text.end')
       .data(ends)
       .join('text')
@@ -260,6 +313,22 @@ export function createReviewsPanel(root, { meta, monthly, actions }) {
       .attr('y', (d) => d.y + 4)
       .attr('fill', (d) => (d.year === latest ? ACCENT : INK_2))
       .text((d) => d.key);
+
+    for (const d of inlineLabels) {
+      g.append('circle')
+        .attr('cx', d.x - 6)
+        .attr('cy', d.y)
+        .attr('r', 3.4)
+        .attr('fill', '#fff')
+        .attr('stroke', d.year === latest ? ACCENT : INK_2)
+        .attr('stroke-width', 1.8);
+      g.append('text')
+        .attr('class', 'lbl lbl-strong')
+        .attr('x', Math.min(iw - 4, d.x))
+        .attr('y', Math.max(12, d.y - 7))
+        .attr('fill', d.year === latest ? ACCENT : INK_2)
+        .text(d.key);
+    }
 
     scrubber({
       svg,

@@ -53,7 +53,7 @@ const ICON_RESET = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" 
 export function createMapPanel(root, { metrics, meta, nbNames, geo, actions }) {
   const controls = `<div class="seg" role="group" aria-label="Metrik peta dan peringkat wilayah">${METRIC_ORDER.map(
     (id) => `<button type="button" data-metric="${id}" aria-pressed="false">${metrics[id].tab}</button>`,
-  ).join('')}</div>`;
+  ).join('')}</div><span class="panel-hint">Klik wilayah untuk menyaring</span>`;
 
   const panel = createPanel(root, {
     id: 'v2',
@@ -64,7 +64,7 @@ export function createMapPanel(root, { metrics, meta, nbNames, geo, actions }) {
   });
   panel.setScope({
     follows: ['roomType', 'hostSegment'],
-    ignores: ['year'],
+    ignores: [],
     extra: 'Klik wilayah untuk filter global · Gulir atau pakai +/− untuk zoom.',
   });
 

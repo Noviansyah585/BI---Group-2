@@ -15,7 +15,7 @@ function binLabel(b) {
  * V6: histogram availability_365 per tipe kamar (bin 30 hari) dengan penanda 90 dan 180 hari.
  * Sumber: hist_availability.json (tidak berdimensi wilayah & tahun — dinyatakan eksplisit).
  */
-export function createAvailabilityPanel(root, { meta, availability, actions }) {
+export function createAvailabilityPanel(root, { meta, actions }) {
   const minN = meta.parameters.PRIVACY_MIN_CELL_N;
   const panel = createPanel(root, {
     id: 'v6',
@@ -25,10 +25,12 @@ export function createAvailabilityPanel(root, { meta, availability, actions }) {
   });
   panel.setScope({
     follows: ['roomType', 'hostSegment'],
-    ignores: ['neighbourhood', 'year'],
+    ignores: ['neighbourhood'],
   });
 
-  function render({ st }) {
+  function render({ st, availability }) {
+    if (!availability) return;
+    panel.syncScope(st);
     const filtered = availability.filter(
       (r) =>
         (st.roomType === 'ALL' || r.room_type === st.roomType) &&
@@ -72,6 +74,10 @@ export function createAvailabilityPanel(root, { meta, availability, actions }) {
 
     const body = panel.body;
     body.innerHTML = '';
+    const scaleNote = document.createElement('p');
+    scaleNote.className = 'panel-subnote';
+    scaleNote.textContent = 'Tinggi batang berskala relatif terhadap total listing di masing-masing tipe kamar.';
+    body.appendChild(scaleNote);
     const width = Math.max(300, body.clientWidth || 540);
     const margin = { top: 22, right: 16, bottom: 28, left: 10 };
     const facetH = 92;

@@ -9,20 +9,22 @@ import { inkOn, ROOM_COLOR, ROOM_ORDER, ROOM_TEXT, tint } from '../utils/palette
  * V8: treemap komposisi tipe kamar lalu tipe properti (tanpa donat atau pie).
  * Luas kotak = jumlah listing; warna = tipe kamar (satu warna per tipe kamar).
  */
-export function createCompositionPanel(root, { meta, property, actions }) {
+export function createCompositionPanel(root, { meta, actions }) {
   const minN = meta.parameters.PRIVACY_MIN_CELL_N;
   const panel = createPanel(root, {
     id: 'v8',
-    title: 'Komposisi tipe kamar dan tipe properti',
+    title: 'Komposisi tipe kamar & properti (Sep 2026)',
     unit: 'luas kotak sebanding dengan jumlah listing; warna mengikuti tipe kamar',
     source: meta.attribution,
   });
   panel.setScope({
     follows: ['roomType', 'hostSegment'],
-    ignores: ['neighbourhood', 'year'],
+    ignores: ['neighbourhood'],
   });
 
-  function render({ st }) {
+  function render({ st, property }) {
+    if (!property) return;
+    panel.syncScope(st);
     const filtered = property.filter(
       (r) =>
         (st.roomType === 'ALL' || r.room_type === st.roomType) &&

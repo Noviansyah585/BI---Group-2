@@ -1,6 +1,6 @@
 import { esc } from './components/tooltip.js';
 import { filterCube, groupTotals, isHidden, kpiValues, totals } from './data/aggregate.js';
-import { loadAll } from './data/loader.js';
+import { hasTabData, loadInitial, loadTabData } from './data/loader.js';
 import { makeMetrics, METRIC_ORDER } from './data/metrics.js';
 import { renderKpi } from './panels/v0Kpi.js';
 import { createReviewsPanel } from './panels/v1Reviews.js';
@@ -38,9 +38,6 @@ const dom = {
   selRoom: document.getElementById('sel-room'),
   selHost: document.getElementById('sel-host'),
   selNb: document.getElementById('sel-nb'),
-  selYearFrom: document.getElementById('sel-year-from'),
-  selYearTo: document.getElementById('sel-year-to'),
-  grpYear: document.getElementById('grp-year'),
   filterCount: document.getElementById('filter-count'),
   btnReset: document.getElementById('btn-reset'),
   insight: document.getElementById('insight-headline'),
@@ -138,36 +135,34 @@ function renderInsightHeadline(now, st, meta, nbAgg) {
   const tK3 = targets.k3_est_revenue_mean;
   const tK4 = targets.k4_median_price;
 
-  const misses = [];
-  if (tK1 != null && now.k1 > tK1) {
-    misses.push(`<b>K1 komersial ${esc(fmtPct(now.k1))}</b> (target maks. ${esc(fmtPct(tK1))})`);
-  }
-  if (tK5 != null && now.k5 > tK5) {
-    misses.push(`<b>K5 ketersediaan ${esc(fmtDec1(now.k5))} hr</b> (maks. ${esc(fmtDec1(tK5))} hr)`);
-  }
-  if (tK6 != null && now.k6 > tK6) {
-    misses.push(`<b>K6 tanpa lisensi ${esc(fmtPct(now.k6))}</b> (maks. ${esc(fmtPct(tK6))})`);
-  }
+  const missCodes = [];
+  if (tK1 != null && now.k1 > tK1) missCodes.push('K1');
+  if (tK5 != null && now.k5 > tK5) missCodes.push('K5');
+  if (tK6 != null && now.k6 > tK6) missCodes.push('K6');
 
-  if (misses.length === 0) {
-    dom.insight.innerHTML = `Dari 6 KPI pada <b>${esc(scopeLabel)}</b>, seluruh 3 target pengawasan (K1, K5, K6) sudah berada di bawah batas acuan kota, sementara K2, K3, dan K4 dipantau terhadap rentang kewajaran.`;
-  } else {
-    const listStr =
-      misses.length === 1
-        ? misses[0]
-        : misses.length === 2
-          ? `${misses[0]} dan ${misses[1]}`
-          : `${misses[0]}, ${misses[1]}, dan ${misses[2]}`;
-    dom.insight.innerHTML = `<span class="insight-accent">Dari 6 KPI, ${misses.length} dari 3 target pengawasan belum tercapai</span> di ${esc(scopeLabel)}: ${listStr}. Sementara K2, K3, dan K4 menjadi indikator pantauan ekonomi.`;
-  }
-
-  // Hitung 3 wilayah prioritas teratas berdasarkan K1 (volume >= minN) untuk rekomendasi dinamis
+  // Hitung 3 wilayah prioritas teratas berdasarkan K1 (volume >= minN) untuk headline & rekomendasi dinamis
   const topKom = [...nbAgg.entries()]
     .filter(([, t]) => t.n_listing >= minN)
     .map(([name, t]) => ({ name, k1: t.n_komersial / t.n_listing, k6: t.n_tanpa_lisensi / t.n_listing, n: t.n_listing }))
     .sort((a, b) => b.k1 - a.k1)
     .slice(0, 3);
   const topNames = topKom.map((d) => `${esc(d.name)} (${esc(fmtPct(d.k1))})`).join(', ');
+
+  if (missCodes.length === 0) {
+    dom.insight.innerHTML = `Dari 6 KPI di <b>${esc(scopeLabel)}</b>, seluruh 3 target pengawasan (K1, K5, dan K6) sudah memenuhi batas acuan, sementara K2, K3, dan K4 dipantau pada rentang tipikal ekonomi.`;
+  } else {
+    const codeStr =
+      missCodes.length === 1
+        ? missCodes[0]
+        : missCodes.length === 2
+          ? `${missCodes[0]} dan ${missCodes[1]}`
+          : `${missCodes[0]}, ${missCodes[1]}, dan ${missCodes[2]}`;
+    const leadNb =
+      st.neighbourhood === 'ALL' && topKom.length
+        ? `, dengan konsentrasi komersial tertinggi di <b>${esc(topKom[0].name)} (${esc(fmtPct(topKom[0].k1))})</b>`
+        : '';
+    dom.insight.innerHTML = `<span class="insight-accent">Dari 6 KPI, ${missCodes.length} dari 3 target pengawasan (${codeStr}) belum tercapai</span> di ${esc(scopeLabel)}${leadNb}. Sementara K2, K3, dan K4 dipantau pada rentang tipikal ekonomi.`;
+  }
 
   dom.targetsDrawer.innerHTML = `
     <div class="targets-grid">
@@ -194,7 +189,7 @@ function renderInsightHeadline(now, st, meta, nbAgg) {
   `;
 }
 
-function buildFilterControls(data, nbNames, years) {
+function buildFilterControls(data) {
   const rooms = ROOM_ORDER.filter((rt) => data.cube.some((r) => r.room_type === rt));
   dom.selRoom.innerHTML =
     `<option value="ALL">Semua tipe</option>` +
@@ -204,27 +199,9 @@ function buildFilterControls(data, nbNames, years) {
     `<option value="ALL">Semua segmen</option>` +
     HOST_ORDER.map((hs) => `<option value="${esc(hs)}">${esc(HOST_LABEL[hs])}</option>`).join('');
 
-  dom.selNb.innerHTML =
-    `<option value="ALL">Semua wilayah (${nbNames.length})</option>` +
-    nbNames.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-
-  const yearOpts = years.map((y) => `<option value="${y}">${y}</option>`).join('');
-  dom.selYearFrom.innerHTML = yearOpts;
-  dom.selYearTo.innerHTML = yearOpts;
-
   dom.selRoom.addEventListener('change', (e) => setState({ roomType: e.target.value }));
   dom.selHost.addEventListener('change', (e) => setState({ hostSegment: e.target.value }));
   dom.selNb.addEventListener('change', (e) => setState({ neighbourhood: e.target.value }));
-  dom.selYearFrom.addEventListener('change', (e) => {
-    const yf = Number(e.target.value);
-    const yt = getState().yearTo ?? years[years.length - 1];
-    setState({ yearFrom: yf, yearTo: Math.max(yf, yt) });
-  });
-  dom.selYearTo.addEventListener('change', (e) => {
-    const yt = Number(e.target.value);
-    const yf = getState().yearFrom ?? years[0];
-    setState({ yearFrom: Math.min(yf, yt), yearTo: yt });
-  });
   dom.btnReset.addEventListener('click', resetFilters);
 
   dom.navTabs.forEach((btn) => {
@@ -280,19 +257,58 @@ function syncTabs(activeTab) {
   }
 }
 
-function syncFilters(st, nowN, allN, years) {
+let lastNbCascadeKey = '';
+
+function syncNeighbourhoodOptions(st, nbNames, nbAgg, minN) {
+  const cascadeKey = `${st.roomType}|${st.hostSegment}|${st.neighbourhood}`;
+  if (cascadeKey === lastNbCascadeKey) return;
+  lastNbCascadeKey = cascadeKey;
+
+  const parentFiltered = st.roomType !== 'ALL' || st.hostSegment !== 'ALL';
+  const avail = [];
+  const unavail = [];
+
+  for (const name of nbNames) {
+    const n = nbAgg.get(name)?.n_listing ?? 0;
+    if (n >= minN) avail.push({ name, n });
+    else unavail.push({ name, n });
+  }
+
+  const allLabel = parentFiltered
+    ? `Semua wilayah (${fmtInt(avail.length)} tersedia)`
+    : `Semua wilayah (${fmtInt(nbNames.length)})`;
+
+  let html = `<option value="ALL">${esc(allLabel)}</option>`;
+  html += avail
+    .map(
+      (d) =>
+        `<option value="${esc(d.name)}">${esc(d.name)}${parentFiltered ? ` (${fmtInt(d.n)})` : ''}</option>`,
+    )
+    .join('');
+
+  if (unavail.length) {
+    const disabledOpts = unavail
+      .map((d) => {
+        const keepEnabled = st.neighbourhood === d.name;
+        const suffix = d.n === 0 ? 'kosong' : `n < ${minN}`;
+        return `<option value="${esc(d.name)}"${keepEnabled ? '' : ' disabled'}>${esc(d.name)} (${suffix})</option>`;
+      })
+      .join('');
+    html += `<optgroup label="Tidak tersedia (${unavail.length})">${disabledOpts}</optgroup>`;
+  }
+
+  dom.selNb.innerHTML = html;
+}
+
+function syncFilters(st, nowN, allN, nbNames, nbAgg, minN) {
+  syncNeighbourhoodOptions(st, nbNames, nbAgg, minN);
   dom.selRoom.value = st.roomType;
   dom.selHost.value = st.hostSegment;
   dom.selNb.value = st.neighbourhood;
-  const yf = st.yearFrom ?? years[0];
-  const yt = st.yearTo ?? years[years.length - 1];
-  dom.selYearFrom.value = String(yf);
-  dom.selYearTo.value = String(yt);
 
   dom.selRoom.classList.toggle('is-active', st.roomType !== 'ALL');
   dom.selHost.classList.toggle('is-active', st.hostSegment !== 'ALL');
   dom.selNb.classList.toggle('is-active', st.neighbourhood !== 'ALL');
-  dom.grpYear.classList.toggle('is-active', yf !== years[0] || yt !== years[years.length - 1]);
 
   dom.btnReset.disabled = !hasActiveFilters(st);
 
@@ -300,17 +316,36 @@ function syncFilters(st, nowN, allN, years) {
   dom.filterCount.innerHTML = `<b>${esc(fmtInt(nowN))}</b> / ${esc(fmtInt(allN))} <span>(${esc(share)})</span>`;
 }
 
+const pendingTabs = new Set();
+
+function ensureTabAndRender(tab) {
+  if (!app || hasTabData(app.data, tab) || pendingTabs.has(tab)) return;
+  pendingTabs.add(tab);
+  loadTabData(tab)
+    .then((part) => {
+      Object.assign(app.data, part);
+      pendingTabs.delete(tab);
+      renderAll(getState());
+    })
+    .catch((err) => {
+      pendingTabs.delete(tab);
+      console.error(`[Dashboard BI Toronto] Galat memuat tab ${tab}:`, err);
+      showError(err);
+    });
+}
+
 function renderAll(st) {
   if (!app) return;
-  const { data, allKpi, years, panels } = app;
+  const { data, allKpi, nbNames, panels } = app;
   const binW = data.meta.parameters.PRICE_BIN_WIDTH;
+  const minN = data.meta.parameters.PRIVACY_MIN_CELL_N;
 
   syncTabs(st.tab);
 
   const cubeFiltered = filterCube(data.cube, st);
   const nowKpi = kpiValues(totals(cubeFiltered), binW);
   const nbAgg = groupTotals(filterCube(data.cube, st, ['neighbourhood']), (r) => r.neighbourhood);
-  syncFilters(st, nowKpi.n, allKpi.n, years);
+  syncFilters(st, nowKpi.n, allKpi.n, nbNames, nbAgg, minN);
   renderInsightHeadline(nowKpi, st, data.meta, nbAgg);
 
   renderKpi(dom.kpi, {
@@ -326,13 +361,25 @@ function renderAll(st) {
   } else if (st.tab === 'komersial') {
     const hostRows = filterCube(data.cube, st, ['hostSegment']);
     panels.v4.render({ st, rows: hostRows });
-    panels.v1.render({ st });
+    if (hasTabData(data, 'komersial')) {
+      panels.v1.render({ st, monthly: data.monthly });
+    } else {
+      ensureTabAndRender('komersial');
+    }
   } else if (st.tab === 'ekonomi') {
     panels.v5.render({ st, rows: cubeFiltered });
-    panels.v6.render({ st });
+    if (hasTabData(data, 'ekonomi')) {
+      panels.v6.render({ st, availability: data.availability });
+    } else {
+      ensureTabAndRender('ekonomi');
+    }
   } else if (st.tab === 'lisensi') {
-    panels.v7.render({ st });
-    panels.v8.render({ st });
+    if (hasTabData(data, 'lisensi')) {
+      panels.v7.render({ st, license: data.license });
+      panels.v8.render({ st, property: data.property });
+    } else {
+      ensureTabAndRender('lisensi');
+    }
   }
 }
 
@@ -343,18 +390,21 @@ async function boot() {
   showSkeletons();
 
   try {
-    const data = await loadAll();
+    const data = await loadInitial();
     const binW = data.meta.parameters.PRICE_BIN_WIDTH;
     const allKpi = kpiValues(totals(data.cube), binW);
-    const years = [...new Set(data.monthly.map((r) => r.year))].sort((a, b) => a - b);
     const nbNames = [...new Set(data.cube.map((r) => r.neighbourhood))].sort((a, b) => a.localeCompare(b, 'id'));
     const nbSet = new Set(nbNames);
     const roomSet = new Set(ROOM_ORDER);
     const hostSet = new Set(HOST_ORDER);
 
+    const minRevYear = data.meta.reviews_period ? Number(data.meta.reviews_period.from.slice(0, 4)) : 2010;
+    const maxRevYear = data.meta.reviews_period ? Number(data.meta.reviews_period.to.slice(0, 4)) : 2026;
+
     initState((s) => {
-      const yf = s.yearFrom != null && years.includes(s.yearFrom) ? s.yearFrom : null;
-      const yt = s.yearTo != null && years.includes(s.yearTo) ? s.yearTo : null;
+      const validY = (y) => y != null && y >= minRevYear && y <= maxRevYear;
+      const yf = validY(s.yearFrom) ? s.yearFrom : null;
+      const yt = validY(s.yearTo) ? s.yearTo : null;
       return {
         roomType: roomSet.has(s.roomType) ? s.roomType : 'ALL',
         hostSegment: hostSet.has(s.hostSegment) ? s.hostSegment : 'ALL',
@@ -366,29 +416,35 @@ async function boot() {
       };
     });
 
+    const initialTab = getState().tab;
+    if (!hasTabData(data, initialTab)) {
+      Object.assign(data, await loadTabData(initialTab));
+    }
+
     renderChrome(data.meta);
-    buildFilterControls(data, nbNames, years);
+    buildFilterControls(data);
 
     const metrics = makeMetrics(data.meta.parameters, data.meta.currency_label);
     const actions = {
       setMetric: (metric) => setState({ metric }),
+      setYearRange: (yearFrom, yearTo) => setState({ yearFrom, yearTo }),
       pickNeighbourhood: toggleNeighbourhood,
       pickHostSegment: toggleHostSegment,
       reset: resetFilters,
     };
 
     const panels = {
-      v1: createReviewsPanel(dom.panels.v1, { meta: data.meta, monthly: data.monthly, actions }),
+      v1: createReviewsPanel(dom.panels.v1, { meta: data.meta, actions }),
       v2: createMapPanel(dom.panels.v2, { metrics, meta: data.meta, nbNames, geo: data.geo, actions }),
       v3: createRankPanel(dom.panels.v3, { metrics, meta: data.meta, nbNames, actions }),
       v4: createHostPanel(dom.panels.v4, { meta: data.meta, actions }),
       v5: createPricePanel(dom.panels.v5, { meta: data.meta, actions }),
-      v6: createAvailabilityPanel(dom.panels.v6, { meta: data.meta, availability: data.availability, actions }),
-      v7: createLicensePanel(dom.panels.v7, { meta: data.meta, license: data.license, actions }),
-      v8: createCompositionPanel(dom.panels.v8, { meta: data.meta, property: data.property, actions }),
+      v6: createAvailabilityPanel(dom.panels.v6, { meta: data.meta, actions }),
+      v7: createLicensePanel(dom.panels.v7, { meta: data.meta, actions }),
+      v8: createCompositionPanel(dom.panels.v8, { meta: data.meta, actions }),
     };
 
-    app = { data, allKpi, years, panels };
+    app = { data, allKpi, nbNames, panels };
 
     if (!eventsBound) {
       eventsBound = true;
